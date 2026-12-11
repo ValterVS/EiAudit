@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 136 40">
+  <title>EiAudit</title>
+  <rect width="40" height="40" rx="10" fill="#235b49"/>
+  <path d="M10 13h15M10 20h10M10 27h7m5-4 4 4 6-8" fill="none" stroke="#f8f9f6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2"/>
+  <path d="M50 11h12v3h-9v4h8v3h-8v5h9v3H50zm15 5h3v13h-3zm0-5h3v3h-3zm13 0h3l7 18h-3.5L83 25h-7l-1.5 4H71zm-.9 11h4.8L79.5 15zM89 16h3v7.8c0 1.8.7 2.6 2.1 2.6 1.6 0 2.6-1.1 2.6-3V16h3v13h-2.9v-1.6c-.9 1.2-2.1 1.9-3.7 1.9-2.6 0-4.1-1.8-4.1-4.8zm21-5h3v18h-2.9v-1.5c-.8 1.2-2 1.8-3.5 1.8-3.2 0-5.1-2.8-5.1-6.8s1.9-6.8 5.1-6.8c1.5 0 2.6.5 3.4 1.6zm-2.7 7.3c-1.7 0-2.7 1.6-2.7 4.2s1 4.2 2.7 4.2 2.8-1.6 2.8-4.2-1.1-4.2-2.8-4.2zM116 16h3v13h-3zm0-5h3v3h-3zm7 2h3v3h3v2.5h-3v6.4c0 1.2.4 1.6 1.5 1.6h1.5V29h-2.1c-2.7 0-3.9-1.2-3.9-3.8v-6.7h-1.9V16h1.9z" fill="#202722"/>
+</svg>

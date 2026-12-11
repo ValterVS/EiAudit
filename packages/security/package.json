@@ -1,0 +1,7 @@
+{
+  "name": "@eiaudit/security",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./url.ts" },
+  "dependencies": { "ipaddr.js": "^2.2.0" }
+}
