@@ -1,29 +1,33 @@
 # Arquitetura
 
-## Processos e dados
+## Web, fila e persistência
 
-Next.js renderiza interfaces e autentica com Better Auth. O servidor obtém a sessão e consulta auditorias por proprietário. A mesma resposta de item indisponível atende IDs inexistentes e auditorias de outras contas. O PostgreSQL mantém sessões, credenciais protegidas pela biblioteca, limites de autenticação e auditorias. Datas usam `timestamptz`. Migrações Drizzle ficam em `packages/database/migrations` e são geradas por `pnpm db:generate`.
+O Next.js autentica por Better Auth e consulta auditorias e capturas pelo proprietário extraído da sessão no servidor. PostgreSQL mantém as sessões, os limites de autenticação, as auditorias e os PNGs privados. O driver e o ORM aplicam as migrações versionadas via `pnpm db:migrate`. Os endpoints de PNG retornam 404 para contas alheias e enviam `Cache-Control: private, no-store`.
 
-O worker Node tem entrada e encerramento por SIGINT/SIGTERM. A integração pg-boss fica reservada para a Etapa 02, assim como os módulos do motor e de IA. O trabalho v1 carrega só versão e ID de auditoria. A futura aplicação deve persistir a solicitação com o proprietário da sessão e garantir entrega idempotente à fila. O worker carrega os dados do trabalho no PostgreSQL e delega a coleta a um executor isolado. O executor devolve evidências ao worker, que grava estado e resultados. Planeje concorrência limitada por capacidade e conta, retries com backoff apenas para falhas transitórias, timeout por fase e limite total. Ao encerrar, pare de aceitar trabalhos e drene ou libere os trabalhos em curso com prazo definido.
+No modo controlado, a web valida a URL, resolve localmente seu identificador de fixture e cria a auditoria e o trabalho pg-boss na mesma transação Drizzle. Um bloqueio por usuário serializa o limite de quatro solicitações por hora e o índice parcial garante uma ativa por conta. A chave de idempotência permite responder novamente à mesma solicitação sem criar um segundo trabalho. O payload v1 contém só versão e ID de auditoria.
 
-## Contratos
-
-`packages/shared` define solicitação, trabalho e resultado v1. Estados previstos:
+A fila é criada pelo worker após a verificação do executor. O consumidor processa um trabalho por vez, com prazo de 180 s para a execução e 195 s para o job. Falhas transitórias do executor e interrupções podem gerar uma nova tentativa, limitada a uma, com atraso de 10 s. Gravações exigem o número da tentativa atual. Cancelamento de uma auditoria ativa muda o estado e cancela o job na mesma transação. O worker observa a perda da tentativa e encerra seu executor. Uma reconciliação a cada 30 s resolve auditorias controladas abandonadas há 15 minutos. Ao receber SIGINT/SIGTERM, o worker interrompe a coleta e fecha a fila e o banco.
 
 - `QUEUED` → `RUNNING`, `FAILED` ou `CANCELLED`.
 - `RUNNING` → `COMPLETED`, `PARTIAL`, `FAILED` ou `CANCELLED`.
-- Estados terminais permanecem estáveis. Retry de transporte acontece dentro da mesma execução lógica e requer idempotência.
+- Estados terminais são estáveis. A transação do resultado persiste o JSON normalizado e as capturas, ou reverte ambos.
 
-Achados objetivos exigem evidência. Recomendações subjetivas têm classificação explícita. Verificações indisponíveis ou não executadas têm motivos e não integram pontuação. Métricas medidas declaram contexto de laboratório ou campo. Pontuações por categoria exigem metodologia versionada e nenhuma pontuação geral foi estabelecida.
+## Executor e limites
 
-## Fronteiras
+O worker do host lança o executor Linux em um Docker por trabalho. Somente o worker acessa PostgreSQL e Docker. O executor recebe um identificador de página conhecida e escreve um resultado em stdout. Ele roda como UID 10001, sem capacidades, rede externa, montagens do projeto ou Docker, com filesystem somente leitura e diretório temporário limitado. A rede `none` deixa apenas loopback, onde o executor inicializa sua própria fixture HTTP. Playwright ainda verifica origem, método e caminhos a cada requisição, desabilita service workers e fecha WebSockets. O limite de rede protege também o Chromium usado pelo Lighthouse.
 
-A validação com WHATWG URL e ipaddr.js limita entrada e URL normalizada a 2.048 caracteres, aceita HTTP(S) na porta padrão de cada esquema e rejeita credenciais, hosts locais e IPs fora das faixas permitidas. É validação sintática. A ação do formulário informa indisponibilidade no servidor e não acessa a URL, resolve DNS ou grava trabalhos.
+O executor verifica interfaces de rede, ausência das credenciais da aplicação e limites efetivos de 2 CPUs, 1,5 GiB de RAM e 256 processos. Chromium usa namespaces e seccomp-BPF. O perfil versionado parte do perfil [Playwright v1.65.2](https://github.com/microsoft/playwright/blob/v1.65.2/utils/docker/seccomp_profile.json) com `chroot` para a sandbox em user namespace. O contêiner mantém a remoção de capacidades e `no-new-privileges`. O processo recusa iniciar se a sandbox ou os limites não estiverem ativos.
 
-Antes de ativar o motor na Etapa 02:
+O servidor de teste limita GET/HEAD a 120 requisições e 4 MiB de resposta. Cada captura tem a dimensão da viewport e limite de 384 KiB. O JSON da auditoria tem limite de 128 KiB. Conteúdo HTML fica no executor e não é persistido. O relatório renderiza texto escapado. Estado, tentativas, tempos por fase, requisições, bytes, CPU e pico de memória disponíveis são registrados sem URLs sensíveis ou credenciais.
 
-- Resolva DNS e valide todos os endereços, a conexão efetiva e os redirecionamentos. Proteja contra DNS rebinding. Bloqueie redes privadas, serviços internos e outros destinos vedados.
-- Aplique a política também a todas as requisições secundárias do navegador. Isole processos e rede, restrinja saída e impeça acesso a segredos, PostgreSQL e APIs administrativas. Um contêiner comum sozinho não oferece a separação exigida.
-- Use sandbox do Chromium e limites de CPU, RAM, tempo, tráfego e concorrência. Aplique controles de abuso por conta e origem. Nenhum endpoint administrativo de fila deve ficar público.
+## Metodologia
 
-A autenticação usa cookies HttpOnly, SameSite e Secure em HTTPS, verificação de origem/CSRF da biblioteca e buckets de limite no PostgreSQL. Em implantação, restrinja a origem ao proxy confiável e sobrescreva `X-Forwarded-For` com um IP de cliente verificado. Use TLS, usuário de banco com privilégio mínimo, segredo aleatório e política de logs sem credenciais nem corpos de requisição. A CSP inicial limita enquadramento, URLs base, objetos e destino de formulários. Homologue CSP completa, e-mail, recuperação e política de abuso antes de disponibilizar a aplicação publicamente.
+`controlled/1` normaliza observações do Lighthouse mobile, DOM e HTTP, axe-core e Playwright. A nota de performance preserva a pontuação do Lighthouse e identifica versão e perfil. LCP, CLS, FCP, TBT, Speed Index e tempo de resposta são métricas de laboratório. INP de campo fica indisponível. Outras categorias usam métricas e evidências sem pontuação. UI/UX e conversão registram sinais limitados e permanecem pendentes. Verificações de TLS e conteúdo misto ficam explicitamente indisponíveis nas páginas HTTP locais.
+
+## Homologação de saída pública
+
+URLs externas permanecem bloqueadas. Antes de implementar saída pública, homologue resolução e verificação de todos os endereços, pinagem da conexão com verificação do destino efetivo, bloqueio contra DNS rebinding e validação de todos os redirecionamentos. A política precisa cobrir todos os clientes, recursos secundários do Chromium e limites de abuso.
+
+Autenticação usa cookies HttpOnly, SameSite e Secure em HTTPS, validação de origem/CSRF e limite de tentativas no PostgreSQL. Em implantação, mantenha a origem atrás de proxy confiável que reescreva X-Forwarded-For e use TLS, privilégio mínimo e logs sem credenciais. A homologação de e-mail, recuperação e demais controles de lançamento segue pendente.
+
+O laboratório separado da suíte permite testar as duas fixtures em hosts sem cgroups delegados. Em vez de atribuir medições do cgroup compartilhado ao trabalho, omite CPU e RAM por auditoria. O resultado carrega identificação de laboratório. O worker normal recusa resultados desse tipo e exige limites verificados antes de consumir a fila.
