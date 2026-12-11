@@ -12,6 +12,8 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   poweredByHeader: false,
   transpilePackages: ["@eiaudit/database", "@eiaudit/security", "@eiaudit/shared"],
   async headers() {

@@ -7,9 +7,9 @@
     "node": "^22.13.0 || ^24.0.0"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env apps/web/node_modules/next/dist/bin/next dev apps/web --hostname 127.0.0.1",
+    "dev": "node --require dotenv/config apps/web/node_modules/next/dist/bin/next dev apps/web --hostname 127.0.0.1",
     "build": "pnpm --filter @eiaudit/web build",
-    "start": "node --env-file-if-exists=.env apps/web/node_modules/next/dist/bin/next start apps/web --hostname 127.0.0.1",
+    "start": "node --require dotenv/config apps/web/node_modules/next/dist/bin/next start apps/web --hostname 127.0.0.1",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
