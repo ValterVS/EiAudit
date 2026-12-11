@@ -1,6 +1,7 @@
 import { auditIdSchema } from "@eiaudit/shared";
+import type { Viewport } from "@eiaudit/shared/controlled";
 import { readDatabaseEnv } from "@eiaudit/shared/env";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
@@ -33,7 +34,14 @@ export function listOwnedAudits(
 
 export async function findOwnedAudit(ownerId: string, id: string, db = getDatabase()) {
   if (!auditIdSchema.safeParse(id).success) return undefined;
-  const [audit] = await db.select(summary).from(schema.audits)
+  const [audit] = await db.select({ ...summary, startedAt: schema.audits.startedAt, finishedAt: schema.audits.finishedAt,
+    errorCode: schema.audits.errorCode, result: schema.audits.result, fixture: schema.audits.fixture,
+    screenshots: sql<Viewport[]>`array(
+      select ${schema.auditScreenshots.viewport} from ${schema.auditScreenshots}
+      where ${schema.auditScreenshots.auditId} = ${schema.audits.id}
+      order by ${schema.auditScreenshots.viewport}
+    )`,
+  }).from(schema.audits)
     .where(and(eq(schema.audits.id, id), eq(schema.audits.ownerId, ownerId))).limit(1);
   return audit;
 }

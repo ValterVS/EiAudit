@@ -54,6 +54,8 @@ export const metricSchema = z.discriminatedUnion("status", [
 ]);
 export const auditErrorCodeSchema = z.enum([
   "ENGINE_UNAVAILABLE", "TARGET_UNAVAILABLE", "TIMEOUT", "POLICY_BLOCKED", "INTERNAL_ERROR",
+  "CHECK_UNAVAILABLE", "ANALYSIS_PENDING", "SANDBOX_UNAVAILABLE", "EXECUTOR_UNAVAILABLE",
+  "RESOURCE_LIMITS_UNAVAILABLE",
 ]);
 export const categoryResultSchema = z.discriminatedUnion("status", [
   z.object({
@@ -73,6 +75,24 @@ export const categoryResultSchema = z.discriminatedUnion("status", [
 export const auditResultSchema = z.object({
   version: z.literal(1),
   categories: z.array(categoryResultSchema).max(auditCategories.length),
+  execution: z.object({
+    engine: z.string().max(40),
+    durationMs: z.number().int().nonnegative(),
+    fixture: z.enum(["baseline", "issues"]),
+    resourceControl: z.enum(["verified", "fixture_lab"]).optional(),
+    phases: z.array(z.object({ name: z.string().max(30), durationMs: z.number().int().nonnegative() })).max(12),
+    requests: z.number().int().nonnegative(),
+    responseBytes: z.number().int().nonnegative(),
+    cpuMs: z.number().nonnegative().optional(),
+    memoryPeakBytes: z.number().int().nonnegative().optional(),
+    pageSignals: z.object({
+      headings: z.array(z.string().max(140)).max(8),
+      actions: z.array(z.string().max(100)).max(8),
+      links: z.number().int().nonnegative(),
+      contactLinks: z.number().int().nonnegative(),
+      formCount: z.number().int().nonnegative(),
+    }).optional(),
+  }).optional(),
 }).strict().superRefine(({ categories }, ctx) => {
   const seen = new Set();
   for (const [index, category] of categories.entries()) {
