@@ -1,0 +1,7 @@
+{
+  "name": "@eiaudit/shared",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./audit.ts", "./env": "./env.ts", "./auth-input": "./auth-input.ts" },
+  "dependencies": { "zod": "^4.0.0" }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "@eiaudit/worker",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@eiaudit/shared": "workspace:*" }
+}
