@@ -1,19 +1,20 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import { checkAuditUrl, type AuditFormState } from "../app/audit-action";
+import { checkAuditUrl, requestAudit, type AuditFormState } from "../app/audit-action";
 import { Icon } from "./icons";
 
 const initial: AuditFormState = { status: "idle" };
 
-export function UrlForm() {
+export function UrlForm({ requestKey, initialUrl = "" }: { requestKey?: string; initialUrl?: string }) {
   const id = useId();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl);
   const [submittedUrl, setSubmittedUrl] = useState("");
-  const [state, action, pending] = useActionState(checkAuditUrl, initial);
+  const [state, action, pending] = useActionState(requestKey ? requestAudit : checkAuditUrl, initial);
   const feedback = !pending && url === submittedUrl && state.status !== "idle" ? state : null;
   return (
     <form className="url-form" action={action} noValidate onSubmit={() => setSubmittedUrl(url)}>
+      {requestKey && <input type="hidden" name="requestKey" value={requestKey} />}
       <label htmlFor={id}>URL do site</label>
       <div className="url-controls">
         <div className="url-input">
