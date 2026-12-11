@@ -49,7 +49,11 @@ test("submits a real controlled job and keeps the result and screenshots private
     await save(page, "desktop-processamento");
     await expect(page.getByRole("heading", { name: "Resumo técnico" })).toBeVisible({ timeout: 95_000 });
     await expect(page.getByText("Concluída", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Achados prioritários" })).toBeVisible();
+    const seo = page.locator("summary").filter({ hasText: "SEO técnico" });
+    await seo.click();
     await expect(page.getByRole("heading", { name: "Título ausente" })).toBeVisible();
+    await seo.click();
     await expect(page.getByRole("heading", { name: "Capturas da página" })).toBeVisible();
     const reportUrl = page.url();
     const image = page.getByRole("img", { name: "Captura da página auditada em desktop" });
