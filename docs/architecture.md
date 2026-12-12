@@ -26,7 +26,11 @@ O servidor de teste limita GET/HEAD a 120 requisições e 4 MiB de resposta. Cad
 
 ## Homologação de saída pública
 
-URLs externas permanecem bloqueadas. Antes de implementar saída pública, homologue resolução e verificação de todos os endereços, pinagem da conexão com verificação do destino efetivo, bloqueio contra DNS rebinding e validação de todos os redirecionamentos. A política precisa cobrir todos os clientes, recursos secundários do Chromium e limites de abuso.
+A aquisição pública em preparação usa um gateway HTTP por auditoria, acessível só por um socket Unix com permissões restritas. O executor permanece em `--network=none`. A política aceita GET/HEAD nas portas padrão, resolve A e AAAA por resolvedores explícitos e recusa conjuntos mistos. O gateway conecta ao IP literal e compara endereço e porta do par antes de enviar o handshake TLS ou o pedido HTTP. Em HTTPS a validação de confiança e nome permanece ativa, com Host e SNI do destino original. O resolvedor não participa novamente da conexão.
+
+O cliente segue até cinco redirecionamentos do documento, revalidando cada destino. A coleta candidata trabalha com HTML e recursos estáticos via socket, sem fallback para a rede. Scripts, subframes, WebSockets e redirecionamentos de recursos secundários ficam bloqueados. As consultas auxiliares HEAD para robots.txt e sitemap.xml passam pelo mesmo gateway. Limites por auditoria cobrem 120 pedidos, 6 operações concorrentes, 2 MiB por resposta, 16 MiB acumulados e 8 s por operação dentro de uma sessão de 120 s. A contagem mede cabeçalhos e dados HTTP recebidos, com encerramento em excesso. TLS é encerrado no gateway para aplicar a política HTTP sem túneis CONNECT.
+
+O worker e a fila continuam exclusivos ao laboratório controlado. O modo público recusa iniciar. Ainda faltam o isolamento de saída do próprio gateway por política de kernel independente, a integração do candidato com o executor/worker, a validação de toda a topologia e a adaptação do Lighthouse para a aquisição pública. O diagnóstico do host é uma triagem, sem emissão de autorização de execução. Veja [homologação do gateway](public-egress.md).
 
 Autenticação usa cookies HttpOnly, SameSite e Secure em HTTPS, validação de origem/CSRF e limite de tentativas no PostgreSQL. Em implantação, mantenha a origem atrás de proxy confiável que reescreva X-Forwarded-For e use TLS, privilégio mínimo e logs sem credenciais. A homologação de e-mail, recuperação e demais controles de lançamento segue pendente.
 
