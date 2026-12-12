@@ -13,11 +13,17 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run tests/unit",
-    "test:integration": "vitest run tests/integration",
+    "test:integration": "vitest run --no-file-parallelism tests/integration",
     "test:e2e": "playwright test",
     "db:migrate": "tsx packages/database/migrate.ts",
     "db:generate": "drizzle-kit generate",
-    "worker": "node --env-file-if-exists=.env --import tsx apps/worker/index.ts"
+    "test:egress": "vitest run tests/egress",
+    "audit:diagnose-public": "tsx apps/worker/diagnose-public.ts",
+    "worker": "node --env-file-if-exists=.env --import tsx apps/worker/index.ts",
+    "test:engine": "vitest run tests/engine",
+    "executor:build": "docker build -f packages/audit-engine/Dockerfile -t eiaudit-executor:local .",
+    "test:e2e:controlled": "playwright test --config playwright.controlled.config.ts",
+    "test:egress:namespace": "node tests/egress/namespace.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",

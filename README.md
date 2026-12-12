@@ -1,6 +1,6 @@
 # EiAudit
 
-Fundação de uma plataforma de auditoria de websites em português brasileiro. A aplicação permite validar a URL de uma página pública, criar conta, entrar e consultar um histórico privado. O motor de auditoria permanece desativado nesta versão.
+Fundação de uma plataforma de auditoria de websites em português brasileiro. A aplicação permite validar a URL de uma página pública, criar conta, entrar e consultar um histórico privado. O motor pode executar páginas de teste em modo controlado.
 
 ## Desenvolvimento local
 
@@ -50,3 +50,39 @@ pnpm test:e2e
 O Playwright usa o build local, a porta 3100 e o banco de testes. Para usar Chromium já instalado, defina `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. Para guardar capturas, defina `EIAUDIT_SCREENSHOTS_DIR`. A CI executa essas verificações sem deploy.
 
 Examine [o escopo do produto](docs/product.md) e [as decisões de arquitetura e segurança](docs/architecture.md) antes de ampliar a fundação.
+
+## Auditorias controladas
+
+O motor fica desligado por padrão. Para executar as páginas de teste integradas, use Docker com cgroups v2 e suporte à sandbox de namespaces do Chromium. Após instalar dependências, subir o PostgreSQL e aplicar as migrações:
+
+1. Execute `pnpm executor:build`.
+2. Defina `EIAUDIT_AUDIT_MODE=controlled` no `.env`.
+3. Execute `pnpm worker` e aguarde a confirmação da sandbox.
+4. Em outro terminal, execute `pnpm dev`. Cadastre-se, entre e abra **Nova auditoria**. As páginas de referência e de problemas conhecidos aparecem como opções.
+
+Os endereços de demonstração identificam páginas empacotadas no executor. A execução ocorre sem acesso à internet. Caso o worker informe `SANDBOX_UNAVAILABLE` ou `POLICY_BLOCKED`, verifique o suporte do host. A opção `controlled` aceita exclusivamente as fixtures empacotadas. Para testar a navegação dinâmica e o proxy HTTP nativo, digite `http://eiaudit-demo.example.org/dinamica` em **Nova auditoria**. Esse endereço identifica uma página do laboratório e não é resolvido na internet.
+
+Com o executor construído, use `pnpm test:engine` para medir as fixtures de referência e de problemas conhecidos e `pnpm test:e2e:controlled` para verificar o fluxo autenticado com worker e banco de testes. O segundo comando usa o build web, `TEST_DATABASE_URL` e o Chromium do Playwright, com servidor web de teste na porta 3110. A suíte padrão valida a configuração desativada.
+
+No Codex Cloud, quando o build via Docker precisar do proxy do ambiente, mantenha a validação TLS e passe o bundle de CAs como secret de build:
+
+```sh
+proxy_ip=$(getent ahostsv4 proxy | awk 'NR == 1 {print $1}')
+docker build --add-host "proxy:$proxy_ip" \
+  --build-arg HTTPS_PROXY --build-arg HTTP_PROXY --build-arg NO_PROXY \
+  --secret id=proxy_ca,src=/etc/ssl/certs/ca-certificates.crt \
+  -f packages/audit-engine/Dockerfile -t eiaudit-executor:local .
+```
+
+### Laboratório em host sem cgroups delegados
+
+Quando o daemon reportar `CgroupDriver=none`, o worker padrão recusa iniciar. Para validar **apenas** as páginas empacotadas e o banco dedicado de testes, crie a imagem separada `docker build --target fixture-lab -f packages/audit-engine/Dockerfile -t eiaudit-fixture-lab:local .`. No Cloud, aplique os mesmos argumentos de proxy e CA do comando acima.
+
+```sh
+EIAUDIT_FIXTURE_LAB=1 pnpm test:engine
+EIAUDIT_FIXTURE_LAB=1 pnpm test:e2e:controlled
+```
+
+O laboratório mantém a sandbox Chromium e a rede sem saída. O relatório identifica a indisponibilidade da homologação de CPU e RAM por contêiner. Esse modo é selecionado pelos testes e não pelo servidor da aplicação.
+
+Veja o [procedimento de homologação](docs/public-egress.md) para rodar o fluxo dinâmico e verificar a recusa do modo público.

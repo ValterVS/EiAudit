@@ -1,0 +1,61 @@
+# Install only inside the dedicated gateway namespace after reviewing local routing.
+# These resolver values must match the literals passed to the gateway resolver.
+define dns4 = 9.9.9.9
+define dns6 = 2620:fe::fe
+
+table inet eiaudit_gateway {
+  set special_v4 {
+    type ipv4_addr
+    flags interval
+    elements = {
+      0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+      169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24,
+      192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15,
+      198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4
+    }
+  }
+
+  set special_v6 {
+    type ipv6_addr
+    flags interval
+    elements = { 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20 }
+  }
+
+  # Provision every locally reachable service subnet using public address space.
+  set site_denied_v4 {
+    type ipv4_addr
+    flags interval
+  }
+
+  set site_denied_v6 {
+    type ipv6_addr
+    flags interval
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+  }
+
+  chain output {
+    type filter hook output priority filter; policy drop;
+    ct state invalid drop
+    ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+    fib daddr type local drop
+    ip daddr @special_v4 drop
+    ip daddr @site_denied_v4 drop
+    ip6 daddr != 2000::/3 drop
+    ip6 daddr @special_v6 drop
+    ip6 daddr @site_denied_v6 drop
+    ip daddr $dns4 udp dport 53 accept
+    ip daddr $dns4 tcp dport 53 accept
+    ip6 daddr $dns6 udp dport 53 accept
+    ip6 daddr $dns6 tcp dport 53 accept
+    tcp dport { 80, 443 } accept
+  }
+}

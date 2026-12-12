@@ -1,6 +1,7 @@
 import { auditStatuses, type AuditErrorCode, type AuditResult } from "@eiaudit/shared";
+import type { Fixture, Viewport } from "@eiaudit/shared/controlled";
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -64,6 +65,9 @@ export const auditStatus = pgEnum("audit_status", auditStatuses);
 export const audits = pgTable("audits", {
   id: uuid("id").defaultRandom().primaryKey(),
   ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  idempotencyKey: uuid("idempotency_key"),
+  fixture: text("fixture").$type<Fixture>(),
+  attempt: integer("attempt").default(0).notNull(),
   requestedUrl: text("requested_url").notNull(),
   finalUrl: text("final_url"),
   status: auditStatus("status").default("QUEUED").notNull(),
@@ -77,7 +81,22 @@ export const audits = pgTable("audits", {
   finishedAt: instant("finished_at"),
 }, (table) => [
   index("audits_owner_history_idx").on(table.ownerId, table.createdAt.desc(), table.id.desc()),
+  uniqueIndex("audits_owner_idempotency_idx").on(table.ownerId, table.idempotencyKey),
+  uniqueIndex("audits_owner_active_idx").on(table.ownerId)
+    .where(sql`${table.fixture} is not null and ${table.status} in ('QUEUED', 'RUNNING')`),
+  check("audits_controlled_fixture", sql`${table.fixture} in ('baseline', 'issues', 'dynamic')`),
   check("audits_result_version_positive", sql`${table.resultVersion} > 0`),
   check("audits_requested_url_length", sql`length(${table.requestedUrl}) between 1 and 2048`),
   check("audits_final_url_length", sql`length(${table.finalUrl}) between 1 and 2048`),
+]);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+export const auditScreenshots = pgTable("audit_screenshots", {
+  auditId: uuid("audit_id").notNull().references(() => audits.id, { onDelete: "cascade" }),
+  viewport: text("viewport").$type<Viewport>().notNull(),
+  png: bytea("png").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.auditId, table.viewport] }),
+  check("audit_screenshot_viewport", sql`${table.viewport} in ('desktop', 'mobile')`),
+  check("audit_screenshot_bytes", sql`octet_length(${table.png}) between 24 and 393216`),
 ]);

@@ -2,5 +2,9 @@
   "name": "@eiaudit/worker",
   "private": true,
   "type": "module",
-  "dependencies": { "@eiaudit/shared": "workspace:*" }
+  "dependencies": {
+    "@eiaudit/shared": "workspace:*",
+    "@eiaudit/audit-engine": "workspace:*",
+    "@eiaudit/database": "workspace:*"
+  }
 }
