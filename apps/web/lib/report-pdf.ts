@@ -30,9 +30,9 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
   function text(value: string, size = 10.5, color = ink, bold = false, limit = 700) {
     const content = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, limit);
     doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size).fillColor(color);
-    reserve(doc.heightOfString(content, { width, lineGap: 3 }) + 7);
-    doc.text(content, left, doc.y, { width, lineGap: 3 });
-    doc.y += 6;
+    reserve(doc.heightOfString(content, { width, lineGap: 2.5 }) + 7);
+    doc.text(content, left, doc.y, { width, lineGap: 2.5 });
+    doc.y += 5;
   }
   function section(title: string) {
     reserve(78);
@@ -95,15 +95,15 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
   }
 
   if (input.images.length) {
-    reserve(260);
+    reserve(246);
     section("Capturas da página");
     const top = doc.y;
     for (const [index, { name, png }] of input.images.entries()) {
       const x = left + 338 * index;
       doc.font("Helvetica-Bold").fontSize(10).fillColor(ink).text(name, x, top, { lineBreak: false });
-      doc.image(png, x, top + 19, { fit: [index === 0 ? 319 : 140, 191] });
+      doc.image(png, x, top + 19, { fit: [index === 0 ? 319 : 140, 170] });
     }
-    doc.y = top + 224;
+    doc.y = top + 204;
   }
 
   section("Metodologia e limitações");
