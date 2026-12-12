@@ -5,6 +5,7 @@
   "dependencies": {
     "@eiaudit/shared": "workspace:*",
     "@eiaudit/audit-engine": "workspace:*",
-    "@eiaudit/database": "workspace:*"
+    "@eiaudit/database": "workspace:*",
+    "@eiaudit/ai": "workspace:*"
   }
 }

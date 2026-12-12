@@ -23,7 +23,9 @@
     "test:engine": "vitest run tests/engine",
     "executor:build": "docker build -f packages/audit-engine/Dockerfile -t eiaudit-executor:local .",
     "test:e2e:controlled": "playwright test --config playwright.controlled.config.ts",
-    "test:egress:namespace": "node tests/egress/namespace.mjs"
+    "test:egress:namespace": "node tests/egress/namespace.mjs",
+    "test:e2e:reports": "playwright test --config playwright.reports.config.ts",
+    "worker:reports": "node --env-file-if-exists=.env --import tsx apps/worker/reports.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",

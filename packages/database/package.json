@@ -5,7 +5,8 @@
   "exports": {
     ".": "./index.ts",
     "./schema": "./schema.ts",
-    "./audit-work": "./audit-work.ts"
+    "./audit-work": "./audit-work.ts",
+    "./diagnosis": "./diagnosis.ts"
   },
   "dependencies": {
     "@eiaudit/shared": "workspace:*",

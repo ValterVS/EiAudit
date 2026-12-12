@@ -86,3 +86,9 @@ EIAUDIT_FIXTURE_LAB=1 pnpm test:e2e:controlled
 O laboratório mantém a sandbox Chromium e a rede sem saída. O relatório identifica a indisponibilidade da homologação de CPU e RAM por contêiner. Esse modo é selecionado pelos testes e não pelo servidor da aplicação.
 
 Veja o [procedimento de homologação](docs/public-egress.md) para rodar o fluxo dinâmico e verificar a recusa do modo público.
+
+## Relatório e PDF
+
+As auditorias com resultado incluem exportação privada em PDF. Para experimentar o diagnóstico offline, defina `EIAUDIT_AI_MODE=simulated` e `EIAUDIT_AI_SIMULATION=1` para a web e o worker independente. Execute `pnpm worker:reports` e solicite a análise em um relatório de fixture. A web funciona com o diagnóstico desativado por padrão.
+
+Veja os [comandos de teste, controle financeiro e requisitos de piloto](docs/intelligent-reports.md).

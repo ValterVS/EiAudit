@@ -11,6 +11,7 @@ COPY --chmod=0644 package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chmod=0644 apps/web/package.json apps/web/package.json
 COPY --chmod=0644 apps/worker/package.json apps/worker/package.json
 COPY --chmod=0644 packages/shared/package.json packages/shared/package.json
+COPY --chmod=0644 packages/ai/package.json packages/ai/package.json
 COPY --chmod=0644 packages/security/package.json packages/security/package.json
 COPY --chmod=0644 packages/database/package.json packages/database/package.json
 COPY --chmod=0644 packages/audit-engine/package.json packages/audit-engine/package.json

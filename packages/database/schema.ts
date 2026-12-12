@@ -1,5 +1,6 @@
 import { auditStatuses, type AuditErrorCode, type AuditResult } from "@eiaudit/shared";
 import type { Fixture, Viewport } from "@eiaudit/shared/controlled";
+import { diagnosisStatuses, type Diagnosis, type DiagnosisError, type ProviderUsage } from "@eiaudit/shared/diagnosis";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -99,4 +100,45 @@ export const auditScreenshots = pgTable("audit_screenshots", {
   primaryKey({ columns: [table.auditId, table.viewport] }),
   check("audit_screenshot_viewport", sql`${table.viewport} in ('desktop', 'mobile')`),
   check("audit_screenshot_bytes", sql`octet_length(${table.png}) between 24 and 393216`),
+]);
+
+export const reportStatus = pgEnum("diagnosis_status", diagnosisStatuses);
+export const reportDiagnoses = pgTable("report_diagnoses", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  auditId: uuid("audit_id").notNull().references(() => audits.id, { onDelete: "cascade" }),
+  requestKey: uuid("request_key").notNull(),
+  profile: text("profile").notNull(),
+  mode: text("mode").$type<"simulated" | "live">().notNull(),
+  status: reportStatus("status").notNull().default("QUEUED"),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  version: integer("version").notNull(),
+  prompt: text("prompt").notNull(),
+  result: jsonb("result").$type<Diagnosis>(),
+  evidenceLabels: jsonb("evidence_labels").$type<Record<string, string>>(),
+  error: text("error").$type<DiagnosisError>(),
+  attempts: integer("attempts").notNull().default(0),
+  durationMs: integer("duration_ms"),
+  createdAt: instant("created_at").notNull().defaultNow(),
+  startedAt: instant("started_at"),
+  finishedAt: instant("finished_at"),
+}, (table) => [
+  uniqueIndex("diagnosis_idempotency").on(table.auditId, table.requestKey),
+  uniqueIndex("diagnosis_one_active").on(table.auditId).where(sql`${table.status} in ('QUEUED', 'RUNNING')`),
+  index("diagnosis_latest").on(table.auditId, table.createdAt.desc()),
+]);
+
+export const reportSpending = pgTable("report_spending", {
+  reportId: uuid("report_id").notNull(),
+  // Keep metering through report deletion. This identifier relates to the budget, without page data.
+  ownerId: text("owner_id").notNull(),
+  attempt: integer("attempt").notNull(),
+  reservedNanos: bigint("reserved_nanos", { mode: "bigint" }).notNull(),
+  actualNanos: bigint("actual_nanos", { mode: "bigint" }),
+  usage: jsonb("usage").$type<ProviderUsage>(),
+  createdAt: instant("created_at").notNull().defaultNow(),
+  accountedAt: instant("accounted_at"),
+}, (table) => [
+  primaryKey({ columns: [table.reportId, table.attempt] }),
+  index("report_spending_owner_day").on(table.ownerId, table.createdAt),
 ]);

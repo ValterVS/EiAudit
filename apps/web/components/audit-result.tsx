@@ -2,10 +2,8 @@ import Image from "next/image";
 import { type AuditResult } from "@eiaudit/shared";
 import { viewports } from "@eiaudit/shared/controlled";
 
-const names = {
-  performance: "Performance", seo: "SEO técnico", accessibility: "Acessibilidade",
-  passive_security: "Segurança passiva", responsiveness: "Responsividade", ui_ux: "UI/UX", conversion: "Conversão",
-};
+import { categoryNames as names } from "../lib/report-labels";
+
 const severities = { info: "Informativa", low: "Baixa", medium: "Média", high: "Alta", critical: "Crítica" };
 const severityRank = { info: 0, low: 1, medium: 2, high: 3, critical: 4 };
 const priorityRank = { low: 0, medium: 1, high: 2 };
@@ -20,7 +18,7 @@ function CategoryReport({ category }: { category: Category }) {
         <span>{names[category.category]}</span>
         <span className="category-report-status">
           {category.status === "evaluated" ? (category.score ? `${category.score.value}/100` : "Coleta disponível")
-            : category.status === "not_run" ? "Pendente" : "Indisponível"}
+            : category.reason === "ANALYSIS_PENDING" ? "Sinais de página" : "Indisponível"}
         </span>
       </summary>
       {category.status === "evaluated" ? (
@@ -54,15 +52,13 @@ function CategoryReport({ category }: { category: Category }) {
           )}
         </>
       ) : (
-        <p>{category.reason === "ANALYSIS_PENDING" ? "Análise inteligente pendente." : "A coleta desta categoria ficou indisponível."}</p>
+        <p>{category.reason === "ANALYSIS_PENDING" ? "O motor técnico coleta sinais para o diagnóstico interpretativo." : "A coleta desta categoria ficou indisponível."}</p>
       )}
     </details>
   );
 }
 
-export function AuditResultView({ result, id, screenshots }: {
-  result: AuditResult; id: string; screenshots: ("desktop" | "mobile")[];
-}) {
+export function AuditResultView({ result }: { result: AuditResult }) {
   const ranked = result.categories.flatMap((category) => category.status === "evaluated" ? category.findings : [])
     .sort((left, right) => priorityRank[right.priority] - priorityRank[left.priority]
       || severityRank[right.severity] - severityRank[left.severity]);
@@ -72,6 +68,9 @@ export function AuditResultView({ result, id, screenshots }: {
     used.add(title);
     return true;
   }).slice(0, 3);
+  const performance = result.categories.find((item) => item.category === "performance" && item.status === "evaluated");
+  const metrics = performance?.status === "evaluated" ? performance.metrics.filter((metric) =>
+    metric.status === "measured" && ["LCP", "CLS", "TBT"].includes(metric.name)) : [];
   return (
     <>
       <section className="audit-report">
@@ -94,24 +93,39 @@ export function AuditResultView({ result, id, screenshots }: {
           </ul>
         </section>
       )}
+      {performance?.status === "evaluated" && metrics.length > 0 && (
+        <section className="audit-report">
+          <h2>Indicadores técnicos</h2>
+          <dl className="report-metrics report-indicators">
+            {performance.score && <div><dt>Lighthouse mobile</dt><dd>{performance.score.value}/100</dd></div>}
+            {metrics.map((metric) => metric.status === "measured" && (
+              <div key={metric.name}><dt>{metric.name}</dt><dd>{number.format(metric.value)} {metric.unit}</dd></div>
+            ))}
+          </dl>
+        </section>
+      )}
       <section className="audit-report">
         <h2>Categorias e evidências</h2>
         {result.categories.map((category) => <CategoryReport key={category.category} category={category} />)}
       </section>
-      {screenshots.length > 0 && (
-        <section className="audit-report">
-          <h2>Capturas da página</h2>
-          <div className="report-screenshots">
-            {screenshots.map((viewport) => (
-              <figure key={viewport}>
-                <figcaption>{viewportNames[viewport]} · {viewports[viewport].width} × {viewports[viewport].height}</figcaption>
-                <Image unoptimized src={`/api/audits/${id}/screenshots/${viewport}`}
-                  alt={`Captura da página auditada em ${viewportNames[viewport].toLowerCase()}`} {...viewports[viewport]} />
-              </figure>
-            ))}
-          </div>
-        </section>
-      )}
     </>
+  );
+}
+
+export function AuditScreenshots({ id, screenshots }: { id: string; screenshots: ("desktop" | "mobile")[] }) {
+  if (screenshots.length === 0) return null;
+  return (
+    <section className="audit-report">
+      <h2>Capturas da página</h2>
+      <div className="report-screenshots">
+        {screenshots.map((viewport) => (
+          <figure key={viewport}>
+            <figcaption>{viewportNames[viewport]} · {viewports[viewport].width} × {viewports[viewport].height}</figcaption>
+            <Image unoptimized src={`/api/audits/${id}/screenshots/${viewport}`}
+              alt={`Captura da página auditada em ${viewportNames[viewport].toLowerCase()}`} {...viewports[viewport]} />
+          </figure>
+        ))}
+      </div>
+    </section>
   );
 }
