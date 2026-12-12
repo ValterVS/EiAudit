@@ -15,6 +15,7 @@ const config: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
+  serverExternalPackages: ["pdfkit"],
   transpilePackages: ["@eiaudit/database", "@eiaudit/security", "@eiaudit/shared"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

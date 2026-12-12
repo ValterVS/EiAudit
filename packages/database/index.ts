@@ -35,7 +35,7 @@ export function listOwnedAudits(
 export async function findOwnedAudit(ownerId: string, id: string, db = getDatabase()) {
   if (!auditIdSchema.safeParse(id).success) return undefined;
   const [audit] = await db.select({ ...summary, startedAt: schema.audits.startedAt, finishedAt: schema.audits.finishedAt,
-    errorCode: schema.audits.errorCode, result: schema.audits.result, fixture: schema.audits.fixture,
+    finalUrl: schema.audits.finalUrl, errorCode: schema.audits.errorCode, result: schema.audits.result, fixture: schema.audits.fixture,
     screenshots: sql<Viewport[]>`array(
       select ${schema.auditScreenshots.viewport} from ${schema.auditScreenshots}
       where ${schema.auditScreenshots.auditId} = ${schema.audits.id}

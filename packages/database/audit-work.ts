@@ -1,4 +1,5 @@
 import { auditIdSchema, auditJobSchema, type AuditErrorCode } from "@eiaudit/shared";
+import { reportQueue } from "@eiaudit/shared/diagnosis";
 import {
   auditTimeoutSeconds, controlledFixtures, dynamicFinalUrl, executionSchema, maxResultBytes, maxScreenshotBytes, viewports,
   type AuditExecution, type Fixture, type Viewport,
@@ -14,14 +15,14 @@ export const maxAttempts = 2;
 export const auditsPerHour = 4;
 const active = ["QUEUED", "RUNNING"] as const;
 
-export async function openAuditQueue(connectionString: string, worker = false) {
+export async function openAuditQueue(connectionString: string, worker = false, name = auditQueue) {
   const queue = new PgBoss({ connectionString, migrate: worker, supervise: worker, schedule: false, max: 3 });
   queue.on("error", () => console.error("Fila de auditorias temporariamente indisponível."));
   try {
     await queue.start();
     if (worker) {
-      await queue.createQueue(auditQueue, {
-        retryLimit: maxAttempts - 1,
+      await queue.createQueue(name, {
+        retryLimit: name === reportQueue ? 0 : maxAttempts - 1,
         retryDelay: 10,
         expireInSeconds: auditTimeoutSeconds + 15,
         retentionSeconds: 900,

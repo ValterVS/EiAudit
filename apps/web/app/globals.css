@@ -346,3 +346,17 @@ button:disabled { opacity: .7; }
 @media (max-width: 680px) {
   .report-screenshots { grid-template-columns: minmax(0, 1fr); }
 }
+
+.diagnosis-section { border-top: 1px solid var(--line); padding-top: 20px; }
+.diagnosis-section > p { margin-top: 8px; overflow-wrap: anywhere; }
+.diagnosis-provenance strong { color: var(--text); }
+.diagnosis-request { margin-top: 12px; }
+.diagnosis-priority { margin-top: 18px; }
+.diagnosis-priority h3 { font-size: 1.0625rem; }
+.diagnosis-section .findings li { overflow-wrap: anywhere; }
+.diagnosis-section .findings h4 { font-weight: 690; }
+.diagnosis-limits { padding-inline-start: 24px; margin-block: 10px; }
+.diagnosis-limits li { list-style-type: disc; overflow-wrap: anywhere; }
+.diagnosis-limits small { color: var(--muted); }
+.report-indicators > div { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.report-indicators dd { font-size: 1.05rem; font-weight: 700; }
