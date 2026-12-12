@@ -26,7 +26,7 @@ const ink = "#202722";
 const muted = "#4e5c53";
 const left = 52;
 const width = 491;
-const bottom = 758;
+const bottom = 770;
 const pdfLimit = 5 * 1024 * 1024;
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const priorityRank = { high: 2, medium: 1, low: 0 };
@@ -36,14 +36,14 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
     if (doc.y + height > bottom) doc.addPage();
   }
   function text(value: string, size = 10.5, color = ink, bold = false, limit = 700) {
-    const content = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, limit);
+    const content = value.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, " ").slice(0, limit);
     doc.font(bold ? "DMSansBold" : "DMSans").fontSize(size).fillColor(color);
     reserve(doc.heightOfString(content, { width, lineGap: 2.5 }) + 7);
     doc.text(content, left, doc.y, { width, lineGap: 2.5 });
     doc.y += 5;
   }
-  function section(title: string) {
-    reserve(78);
+  function section(title: string, followingHeight = 0) {
+    reserve(Math.max(78, followingHeight + 47));
     doc.y += 10;
     doc.moveTo(left, doc.y).lineTo(left + width, doc.y).strokeColor("#dce3dc").lineWidth(0.7).stroke();
     doc.y += 12;
@@ -103,21 +103,25 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
   }
 
   if (input.images.length) {
-    reserve(246);
+    reserve(225);
     section("Capturas da página");
     const top = doc.y;
     for (const [index, { name, png }] of input.images.entries()) {
       const x = left + 338 * index;
       doc.font("DMSansBold").fontSize(10).fillColor(ink).text(name, x, top, { lineBreak: false });
-      doc.image(png, x, top + 19, { fit: [index === 0 ? 319 : 140, 170] });
+      doc.image(png, x, top + 19, { fit: [index === 0 ? 319 : 140, 154] });
     }
-    doc.y = top + 204;
+    doc.y = top + 184;
   }
 
-  section("Metodologia e limitações");
-  text("A coleta combina Lighthouse emulado, verificações automatizadas de acessibilidade, SEO técnico, responsividade e observações passivas da resposta. As medições representam as condições da execução.");
-  if (result.execution?.resourceControl === "fixture_lab") text("Controles de CPU e RAM do contêiner pendentes de homologação.");
-  for (const limit of diagnosis?.limitations ?? []) text(limit);
+  const methodology = [
+    "A coleta usa Lighthouse emulado, testes de acessibilidade, SEO, responsividade e segurança passiva. As medições refletem o ambiente da execução.",
+    ...(result.execution?.resourceControl === "fixture_lab" ? ["Controles de CPU e RAM do contêiner pendentes de homologação."] : []),
+    ...(diagnosis?.limitations ?? []),
+  ].join("\n");
+  doc.font("DMSans").fontSize(10.5);
+  section("Metodologia e limitações", doc.heightOfString(methodology, { width, lineGap: 2.5 }));
+  text(methodology, 10.5, ink, false, 2000);
 
   const { start, count } = doc.bufferedPageRange();
   for (let i = start; i < start + count; i++) {
