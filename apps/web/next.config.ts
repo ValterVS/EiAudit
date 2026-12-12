@@ -16,6 +16,9 @@ const config: NextConfig = {
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
   serverExternalPackages: ["pdfkit"],
+  outputFileTracingIncludes: {
+    "/api/audits/*/pdf": ["./node_modules/@fontsource/dm-sans/files/dm-sans-latin-{400,700}-normal.woff"],
+  },
   transpilePackages: ["@eiaudit/database", "@eiaudit/security", "@eiaudit/shared"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

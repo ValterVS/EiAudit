@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import type { AuditResult } from "@eiaudit/shared";
 import type { Diagnosis } from "@eiaudit/shared/diagnosis";
@@ -13,6 +15,12 @@ type PdfReport = {
   evidenceLabels: Record<string, string>;
   images: { name: string; png: Buffer }[];
 };
+const fontDirectory = "node_modules/@fontsource/dm-sans/files";
+const localFonts = join(process.cwd(), fontDirectory);
+const fonts = existsSync(localFonts) ? localFonts : join(process.cwd(), "apps/web", fontDirectory);
+const regularFont = join(fonts, "dm-sans-latin-400-normal.woff");
+const boldFont = join(fonts, "dm-sans-latin-700-normal.woff");
+
 const brand = "#24593f";
 const ink = "#202722";
 const muted = "#4e5c53";
@@ -29,7 +37,7 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
   }
   function text(value: string, size = 10.5, color = ink, bold = false, limit = 700) {
     const content = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").slice(0, limit);
-    doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size).fillColor(color);
+    doc.font(bold ? "DMSansBold" : "DMSans").fontSize(size).fillColor(color);
     reserve(doc.heightOfString(content, { width, lineGap: 2.5 }) + 7);
     doc.text(content, left, doc.y, { width, lineGap: 2.5 });
     doc.y += 5;
@@ -100,7 +108,7 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
     const top = doc.y;
     for (const [index, { name, png }] of input.images.entries()) {
       const x = left + 338 * index;
-      doc.font("Helvetica-Bold").fontSize(10).fillColor(ink).text(name, x, top, { lineBreak: false });
+      doc.font("DMSansBold").fontSize(10).fillColor(ink).text(name, x, top, { lineBreak: false });
       doc.image(png, x, top + 19, { fit: [index === 0 ? 319 : 140, 170] });
     }
     doc.y = top + 204;
@@ -117,7 +125,7 @@ function writeReport(doc: PDFKit.PDFDocument, input: PdfReport) {
     const margin = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
     doc.moveTo(left, 785).lineTo(left + width, 785).strokeColor("#dce3dc").stroke();
-    doc.font("Helvetica").fontSize(9).fillColor(muted);
+    doc.font("DMSans").fontSize(9).fillColor(muted);
     doc.text("EiAudit · Relatório técnico", left, 797, { lineBreak: false });
     doc.text(`Página ${i - start + 1}/${count}`, left, 797, { width, align: "right", lineBreak: false });
     doc.page.margins.bottom = margin;
@@ -128,6 +136,8 @@ export function renderReportPdf(input: PdfReport): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: left, bufferPages: true, info: { Title: "EiAudit — Relatório de auditoria" } });
     const chunks: Buffer[] = [];
+    doc.registerFont("DMSans", regularFont);
+    doc.registerFont("DMSansBold", boldFont);
     let bytes = 0;
     const timeout = setTimeout(() => doc.destroy(new Error("PDF_TIMEOUT")), 8000);
     doc.on("error", (error) => { clearTimeout(timeout); reject(error); });

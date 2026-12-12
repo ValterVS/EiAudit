@@ -56,6 +56,9 @@ importers:
       '@fontsource-variable/geist-mono':
         specifier: ^5.0.0
         version: 5.3.1
+      '@fontsource/dm-sans':
+        specifier: 5.3.1
+        version: 5.3.1
       better-auth:
         specifier: 1.7.30
         version: 1.7.30(@opentelemetry/api@1.10.0)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.9)(pg@8.23.1)(postgres@3.4.11))(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@playwright/test@1.65.2)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)))
@@ -819,6 +822,9 @@ packages:
 
   '@fontsource-variable/geist-mono@5.3.1':
     resolution: {integrity: sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw==}
+
+  '@fontsource/dm-sans@5.3.1':
+    resolution: {integrity: sha512-qe5M3z4+aqz7XsfqUCCNnLDnjb1K/NbejQMdgtEECgT2skQLzFpStZrJFPkNRUoNhZaejt6xba57uA+FRyEzJg==}
 
   '@formatjs/fast-memoize@3.1.8':
     resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
@@ -4182,6 +4188,8 @@ snapshots:
   '@fontsource-variable/dm-sans@5.3.1': {}
 
   '@fontsource-variable/geist-mono@5.3.1': {}
+
+  '@fontsource/dm-sans@5.3.1': {}
 
   '@formatjs/fast-memoize@3.1.8': {}
 

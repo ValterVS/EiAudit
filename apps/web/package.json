@@ -12,6 +12,7 @@
     "@eiaudit/security": "workspace:*",
     "@eiaudit/shared": "workspace:*",
     "@fontsource-variable/dm-sans": "^5.0.0",
+    "@fontsource/dm-sans": "5.3.1",
     "@fontsource-variable/geist-mono": "^5.0.0",
     "better-auth": "1.7.30",
     "next": "16.5.1",
