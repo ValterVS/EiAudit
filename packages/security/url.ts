@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
 
 export const maxAuditUrlLength = 2048;
@@ -13,22 +14,25 @@ const reservedV4 = ["192.0.0.0/24", "192.88.99.0/24"].map(
   (prefix) => ipaddr.IPv4.parseCIDR(prefix),
 );
 
-function isPublicHost(host: string) {
-  const hostname = host.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (ipaddr.isValid(hostname)) {
-    const address = ipaddr.parse(hostname);
-    if (address instanceof ipaddr.IPv6) {
-      return (
-        address.range() === "unicast" &&
-        address.match(ipv6Global, 3) &&
-        !reservedV6.some(([network, bits]) => address.match(network, bits))
-      );
-    }
+export function isPublicIp(input: string) {
+  if (!isIP(input)) return false;
+  const address = ipaddr.parse(input);
+  if (address instanceof ipaddr.IPv6) {
     return (
       address.range() === "unicast" &&
-      !reservedV4.some(([network, bits]) => address.match(network, bits))
+      address.match(ipv6Global, 3) &&
+      !reservedV6.some(([network, bits]) => address.match(network, bits))
     );
   }
+  return (
+    address.range() === "unicast" &&
+    !reservedV4.some(([network, bits]) => address.match(network, bits))
+  );
+}
+
+function isPublicHost(host: string) {
+  const hostname = host.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (isIP(hostname)) return isPublicIp(hostname);
 
   const labels = hostname.split(".");
   return (

@@ -2,12 +2,15 @@
   "name": "@eiaudit/audit-engine",
   "private": true,
   "type": "module",
-  "exports": { ".": "./executor.ts" },
+  "exports": {
+    ".": "./executor.ts"
+  },
   "dependencies": {
     "@eiaudit/shared": "workspace:*",
     "axe-core": "4.14.1",
     "cheerio": "1.2.0",
     "lighthouse": "13.8.0",
-    "playwright": "1.65.2"
+    "playwright": "1.65.2",
+    "@eiaudit/security": "workspace:*"
   }
 }

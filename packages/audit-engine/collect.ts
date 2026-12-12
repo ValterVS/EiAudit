@@ -9,7 +9,7 @@ async function cgroup(file: string) {
   return readFile(`/sys/fs/cgroup/${file}`, "utf8").catch(() => "");
 }
 
-function verifyIsolatedProcess() {
+export function verifyIsolatedProcess() {
   if (
     process.platform !== "linux" || process.getuid?.() !== 10001 ||
     Object.values(networkInterfaces()).flat().some((address) => address && !address.internal) ||
@@ -18,7 +18,7 @@ function verifyIsolatedProcess() {
 
 }
 
-async function verifyResourceLimits() {
+export async function verifyResourceLimits() {
   const [cpu, memory, pids] = await Promise.all([cgroup("cpu.max"), cgroup("memory.max"), cgroup("pids.max")]);
   const [quota, period] = cpu.trim().split(/\s+/).map(Number);
   if (

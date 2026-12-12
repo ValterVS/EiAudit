@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import axe from "axe-core";
 import lighthouse from "lighthouse";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Route } from "playwright";
 import { maxScreenshotBytes, viewports, type AuditExecution, type Viewport } from "@eiaudit/shared/controlled";
 import { evaluated, measured, observed, type Finding, type Metric } from "./findings.ts";
 import { isFixtureRequest } from "./fixture.ts";
@@ -38,18 +38,24 @@ export async function launchBrowser() {
 
 const axeSeverity = { minor: "low", moderate: "medium", serious: "high", critical: "critical" } as const;
 
-export async function measureViewport(browser: Browser, origin: string, url: string, viewport: Viewport) {
+type Navigation = {
+  route: (route: Route) => Promise<void>;
+  javascript?: boolean;
+};
+
+export async function measureViewport(browser: Browser, origin: string, url: string, viewport: Viewport, navigation?: Navigation) {
   const mobile = viewport === "mobile";
   const context = await browser.newContext({
     viewport: viewports[viewport], deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile,
     acceptDownloads: false, serviceWorkers: "block",
+    javaScriptEnabled: navigation?.javascript ?? true,
   });
   try {
-    await context.route("**/*", async (route) => {
+    await context.route("**/*", navigation?.route ?? (async (route) => {
       const request = route.request();
       if (isFixtureRequest(origin, request.url(), request.method())) await route.continue();
       else await route.abort();
-    });
+    }));
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const page = await context.newPage();
     const response = await page.goto(url, { waitUntil: "load", timeout: 10_000 });

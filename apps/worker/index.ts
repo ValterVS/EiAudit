@@ -4,8 +4,15 @@ import { expireAbandonedAudits, openAuditQueue } from "@eiaudit/database/audit-w
 import { controlledMode } from "@eiaudit/shared/controlled";
 import { readDatabaseEnv } from "@eiaudit/shared/env";
 import { startAuditWorker } from "./consumer";
+import { diagnosePublicHost } from "../../packages/audit-engine/public-diagnostic";
 
 async function main() {
+  if (process.env.EIAUDIT_AUDIT_MODE === "public") {
+    const { dockerControllers, executor } = await diagnosePublicHost();
+    if (!dockerControllers) throw new ExecutorError("RESOURCE_LIMITS_UNAVAILABLE");
+    if (executor !== "VERIFIED") throw new Error("PUBLIC_EXECUTOR_UNVERIFIED");
+    throw new Error("PUBLIC_EGRESS_UNVERIFIED");
+  }
   if (!controlledMode()) {
     console.info("Processamento desativado. O worker opera exclusivamente em modo controlado.");
     return;
@@ -43,6 +50,8 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error("Worker indisponível.", error instanceof ExecutorError ? error.code : "WORKER_START_FAILED");
+  console.error("Worker indisponível.", error instanceof ExecutorError ? error.code :
+    error instanceof Error && ["PUBLIC_EGRESS_UNVERIFIED", "PUBLIC_EXECUTOR_UNVERIFIED"].includes(error.message)
+      ? error.message : "WORKER_START_FAILED");
   process.exitCode = 1;
 });
