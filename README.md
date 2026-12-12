@@ -53,16 +53,16 @@ Examine [o escopo do produto](docs/product.md) e [as decisões de arquitetura e 
 
 ## Auditorias controladas
 
-O motor fica desligado por padrão. Para executar as duas páginas de teste integradas, use Docker com cgroups v2 e suporte à sandbox de namespaces do Chromium. Após instalar dependências, subir o PostgreSQL e aplicar as migrações:
+O motor fica desligado por padrão. Para executar as páginas de teste integradas, use Docker com cgroups v2 e suporte à sandbox de namespaces do Chromium. Após instalar dependências, subir o PostgreSQL e aplicar as migrações:
 
 1. Execute `pnpm executor:build`.
 2. Defina `EIAUDIT_AUDIT_MODE=controlled` no `.env`.
 3. Execute `pnpm worker` e aguarde a confirmação da sandbox.
 4. Em outro terminal, execute `pnpm dev`. Cadastre-se, entre e abra **Nova auditoria**. As páginas de referência e de problemas conhecidos aparecem como opções.
 
-Os endereços de demonstração identificam páginas empacotadas no executor. A execução ocorre sem acesso à internet. Caso o worker informe `SANDBOX_UNAVAILABLE` ou `POLICY_BLOCKED`, verifique o suporte do host. A opção `controlled` aceita exclusivamente as duas páginas de teste.
+Os endereços de demonstração identificam páginas empacotadas no executor. A execução ocorre sem acesso à internet. Caso o worker informe `SANDBOX_UNAVAILABLE` ou `POLICY_BLOCKED`, verifique o suporte do host. A opção `controlled` aceita exclusivamente as fixtures empacotadas. Para testar a navegação dinâmica e o proxy HTTP nativo, digite `http://eiaudit-demo.example.org/dinamica` em **Nova auditoria**. Esse endereço identifica uma página do laboratório e não é resolvido na internet.
 
-Com o executor construído, use `pnpm test:engine` para medir as duas páginas e `pnpm test:e2e:controlled` para verificar o fluxo autenticado com worker e banco de testes. O segundo comando usa o build web, `TEST_DATABASE_URL` e o Chromium do Playwright, com servidor web de teste na porta 3110. A suíte padrão valida a configuração desativada.
+Com o executor construído, use `pnpm test:engine` para medir as fixtures de referência e de problemas conhecidos e `pnpm test:e2e:controlled` para verificar o fluxo autenticado com worker e banco de testes. O segundo comando usa o build web, `TEST_DATABASE_URL` e o Chromium do Playwright, com servidor web de teste na porta 3110. A suíte padrão valida a configuração desativada.
 
 No Codex Cloud, quando o build via Docker precisar do proxy do ambiente, mantenha a validação TLS e passe o bundle de CAs como secret de build:
 
@@ -84,3 +84,5 @@ EIAUDIT_FIXTURE_LAB=1 pnpm test:e2e:controlled
 ```
 
 O laboratório mantém a sandbox Chromium e a rede sem saída. O relatório identifica a indisponibilidade da homologação de CPU e RAM por contêiner. Esse modo é selecionado pelos testes e não pelo servidor da aplicação.
+
+Veja o [procedimento de homologação](docs/public-egress.md) para rodar o fluxo dinâmico e verificar a recusa do modo público.
