@@ -33,3 +33,7 @@ A política de destinos públicos continua disponível para aquisição controla
 Autenticação usa cookies HttpOnly, SameSite e Secure em HTTPS, validação de origem/CSRF e limite de tentativas no PostgreSQL. Em implantação, mantenha a origem atrás de proxy confiável que reescreva X-Forwarded-For e use TLS, privilégio mínimo e logs sem credenciais. A homologação de e-mail, recuperação e demais controles de lançamento segue pendente.
 
 O laboratório separado da suíte permite testar as duas fixtures em hosts sem cgroups delegados. Em vez de atribuir medições do cgroup compartilhado ao trabalho, omite CPU e RAM por auditoria. O resultado carrega identificação de laboratório. O worker normal recusa resultados desse tipo e exige limites verificados antes de consumir a fila.
+
+## Diagnóstico e exportação
+
+O worker de relatórios lê somente evidências autorizadas e persistidas de fixtures, depois da coleta. A fila, o contrato e o estado do diagnóstico são independentes do motor. Uma transação PostgreSQL serializa as reservas monetárias de todos os workers. PDFKit gera o relatório em um processo confiável usando os dados da conta e imagens privadas. [Modos, orçamento e homologação](intelligent-reports.md)
