@@ -9,14 +9,18 @@ import { evaluated, measured, observed, type Finding, type Metric } from "./find
 import { isFixtureRequest } from "./fixture.ts";
 
 const chromiumPath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
-const browserFlags = ["--disable-background-networking", "--no-first-run", "--no-proxy-server"];
+const browserFlags = ["--disable-background-networking", "--no-first-run"];
+const networkFlags = (proxy?: string) => proxy ? [
+  `--proxy-server=${proxy}`, "--proxy-bypass-list=<-loopback>", "--disable-quic",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+] : ["--no-proxy-server"];
 
-export async function launchBrowser() {
+export async function launchBrowser(proxy?: string) {
   let browser: Browser | undefined;
   try {
     browser = await chromium.launch({
       executablePath: chromiumPath, chromiumSandbox: true, headless: true, timeout: 12_000,
-      args: browserFlags,
+      args: [...browserFlags, ...networkFlags(proxy)],
     });
     const page = await browser.newPage();
     await page.goto("chrome://sandbox/", { timeout: 5_000 });
@@ -39,8 +43,11 @@ export async function launchBrowser() {
 const axeSeverity = { minor: "low", moderate: "medium", serious: "high", critical: "critical" } as const;
 
 type Navigation = {
-  route: (route: Route) => Promise<void>;
+  route?: (route: Route) => Promise<void>;
   javascript?: boolean;
+  nativeProxy?: boolean;
+  finalUrl?: string;
+  readySelector?: string;
 };
 
 export async function measureViewport(browser: Browser, origin: string, url: string, viewport: Viewport, navigation?: Navigation) {
@@ -51,15 +58,18 @@ export async function measureViewport(browser: Browser, origin: string, url: str
     javaScriptEnabled: navigation?.javascript ?? true,
   });
   try {
-    await context.route("**/*", navigation?.route ?? (async (route) => {
-      const request = route.request();
-      if (isFixtureRequest(origin, request.url(), request.method())) await route.continue();
-      else await route.abort();
-    }));
+    if (!navigation?.nativeProxy) {
+      await context.route("**/*", navigation?.route ?? (async (route) => {
+        const request = route.request();
+        if (isFixtureRequest(origin, request.url(), request.method())) await route.continue();
+        else await route.abort();
+      }));
+    }
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const page = await context.newPage();
     const response = await page.goto(url, { waitUntil: "load", timeout: 10_000 });
-    if (!response?.ok() || page.url() !== url) throw new Error("TARGET_UNAVAILABLE");
+    if (!response?.ok() || page.url() !== (navigation?.finalUrl ?? url)) throw new Error("TARGET_UNAVAILABLE");
+    if (navigation?.readySelector) await page.locator(navigation.readySelector).waitFor({ timeout: 5_000 });
     const html = mobile ? undefined : await page.content();
     const headers = response.headers();
     const source = { tool: "Playwright / Chromium", version: browser.version() };
@@ -139,12 +149,12 @@ const performanceMetrics = {
   "server-response-time": "Tempo de resposta do documento (Lighthouse)",
 } as const;
 
-export async function measurePerformance(url: string) {
+export async function measurePerformance(url: string, proxy?: string, finalUrl?: string) {
   const profile = await mkdtemp("/tmp/eiaudit-lighthouse-");
   let exited = false;
   const browser = spawn(chromiumPath, [
     "--headless=new", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
-    `--user-data-dir=${profile}`, ...browserFlags, "about:blank",
+    `--user-data-dir=${profile}`, ...browserFlags, ...networkFlags(proxy), "about:blank",
   ], { stdio: "ignore" });
   browser.once("error", () => { exited = true; });
   browser.once("exit", () => { exited = true; });
@@ -163,7 +173,9 @@ export async function measurePerformance(url: string) {
     });
     const report = response?.lhr;
     const score = report?.categories.performance?.score;
-    if (!report || score == null || report.runtimeError) throw new Error("LIGHTHOUSE_CHECK_UNAVAILABLE");
+    if (!report || score == null || report.runtimeError || (finalUrl && report.finalDisplayedUrl !== finalUrl)) {
+      throw new Error("LIGHTHOUSE_CHECK_UNAVAILABLE");
+    }
     const source = { tool: "Lighthouse", version: report.lighthouseVersion };
     const metrics: Metric[] = Object.entries(performanceMetrics).map(([id, name]) => {
       const result = report.audits[id];

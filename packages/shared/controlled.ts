@@ -4,8 +4,10 @@ import { auditResultSchema } from "./audit.ts";
 export const controlledFixtures = {
   baseline: "https://eiaudit-demo.example.org/",
   issues: "https://eiaudit-demo.example.org/problemas",
+  dynamic: "http://eiaudit-demo.example.org/dinamica",
 } as const;
-export const fixtureSchema = z.enum(["baseline", "issues"]);
+export const dynamicFinalUrl = new URL("/renderizada", controlledFixtures.dynamic).href;
+export const fixtureSchema = z.enum(["baseline", "issues", "dynamic"]);
 export const viewportSchema = z.enum(["desktop", "mobile"]);
 export type Fixture = z.infer<typeof fixtureSchema>;
 export type Viewport = z.infer<typeof viewportSchema>;

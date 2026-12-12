@@ -1,10 +1,9 @@
-import type { Route } from "@playwright/test";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { controlledResolver, resolveDestination, verifyPeer } from "../../packages/security/destination";
 import { createEgressSession, fetchDocument } from "../../packages/security/gateway";
 import type { UpstreamResponse } from "../../packages/security/pinned-http";
-import { staticRoutes } from "../../packages/audit-engine/public-navigation";
+import { publicHttpPolicy } from "../../packages/security/native-proxy";
 import { dockerHasResourceControllers } from "../../packages/audit-engine/public-diagnostic";
 
 const signal = new AbortController().signal;
@@ -116,28 +115,14 @@ it("caps concurrent operations and aborts a slow upstream", async () => {
   await first;
 });
 
-it("routes public assets through the same broker and never continues direct or redirected assets", async () => {
-  const exchange = vi.fn()
-    .mockRejectedValueOnce(new Error("DESTINATION"))
-    .mockResolvedValueOnce(reply(302, { location: "https://assets.example.org/icon.png" }))
-    .mockResolvedValueOnce(reply());
-  const handler = staticRoutes({ requestedUrl: target, finalUrl: target, response: reply() }, exchange, signal);
-  const simulate = async (url: string, type: string, navigation = false) => {
-    const route = {
-      request: () => ({ url: () => url, resourceType: () => type, method: () => "GET",
-        isNavigationRequest: () => navigation, frame: () => ({ parentFrame: () => null }) }),
-      abort: vi.fn(async () => {}), fulfill: vi.fn(), continue: vi.fn(),
-    };
-    await handler(route as unknown as Route);
-    expect(route.continue).not.toHaveBeenCalled();
-    return route;
-  };
-  expect((await simulate("http://127.0.0.1/", "image")).abort).toHaveBeenCalledOnce();
-  expect((await simulate(target + "redirect", "image")).abort).toHaveBeenCalledOnce();
-  expect((await simulate(target + "icon", "image")).fulfill).toHaveBeenCalledOnce();
-  expect((await simulate(target + "script", "script")).abort).toHaveBeenCalledOnce();
-  expect((await simulate(target, "document", true)).fulfill).toHaveBeenCalledOnce();
-  expect(exchange).toHaveBeenCalledTimes(3);
+it("applies the DNS policy on the native HTTP path and refuses HTTPS or forbidden redirects", async () => {
+  const policy = publicHttpPolicy(async () => addresses);
+  await expect(policy.authorize("http://example.org/style.css", signal)).resolves.toMatchObject({
+    address: addresses[0], port: 80,
+  });
+  await expect(policy.authorize("http://127.0.0.1/", signal)).rejects.toThrow("DESTINATION");
+  await expect(policy.authorize(target, signal)).rejects.toThrow("PROTOCOL");
+  expect(() => policy.redirect("http://example.org/", reply(301, { location: target }))).toThrow("PROTOCOL");
 });
 
 it("refuses missing or partial host capability reports", () => {

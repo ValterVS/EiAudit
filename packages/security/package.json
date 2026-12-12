@@ -4,7 +4,9 @@
   "type": "module",
   "exports": {
     ".": "./url.ts",
-    "./gateway": "./gateway.ts"
+    "./gateway": "./gateway.ts",
+    "./native-proxy": "./native-proxy.ts",
+    "./destination": "./destination.ts"
   },
   "dependencies": {
     "ipaddr.js": "^2.2.0"

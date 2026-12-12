@@ -1,0 +1,2 @@
+ALTER TABLE "audits" DROP CONSTRAINT "audits_controlled_fixture";--> statement-breakpoint
+ALTER TABLE "audits" ADD CONSTRAINT "audits_controlled_fixture" CHECK ("audits"."fixture" in ('baseline', 'issues', 'dynamic'));

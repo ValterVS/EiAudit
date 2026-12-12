@@ -84,7 +84,7 @@ export const audits = pgTable("audits", {
   uniqueIndex("audits_owner_idempotency_idx").on(table.ownerId, table.idempotencyKey),
   uniqueIndex("audits_owner_active_idx").on(table.ownerId)
     .where(sql`${table.fixture} is not null and ${table.status} in ('QUEUED', 'RUNNING')`),
-  check("audits_controlled_fixture", sql`${table.fixture} in ('baseline', 'issues')`),
+  check("audits_controlled_fixture", sql`${table.fixture} in ('baseline', 'issues', 'dynamic')`),
   check("audits_result_version_positive", sql`${table.resultVersion} > 0`),
   check("audits_requested_url_length", sql`length(${table.requestedUrl}) between 1 and 2048`),
   check("audits_final_url_length", sql`length(${table.finalUrl}) between 1 and 2048`),

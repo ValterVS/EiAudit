@@ -23,7 +23,7 @@ export type Destination = {
   hostname: string;
   address: string;
   family: 4 | 6;
-  port: 80 | 443;
+  port: number;
 };
 
 export function parseDestination(input: string) {

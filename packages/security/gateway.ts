@@ -3,7 +3,7 @@ import { chmod, lstat } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import { once } from "node:events";
 import { EgressError, isEgressCode, parseDestination, resolveDestination, type ResolveHost } from "./destination.ts";
-import { requestPinned, type RequestPinned, type SafeMethod, type UpstreamResponse } from "./pinned-http.ts";
+import { requestPinned, type Meter, type RequestPinned, type SafeMethod, type UpstreamResponse } from "./pinned-http.ts";
 
 const budgets = { requests: 120, concurrent: 6, bytes: 16 * 1024 * 1024, response: 2 * 1024 * 1024, milliseconds: 120_000, requestMs: 8_000 };
 export type EgressLimits = typeof budgets;
@@ -21,7 +21,7 @@ export function redirectTarget(current: string, response: Pick<UpstreamResponse,
   return parseDestination(target.href).href;
 }
 
-export function createEgressSession(resolve: ResolveHost, send: RequestPinned = requestPinned, caps = budgets) {
+export function createEgressBudget(caps = budgets) {
   const limits = Object.fromEntries(Object.entries(budgets).map(([name, hard]) => {
     const value = caps[name as keyof EgressLimits];
     if (!Number.isSafeInteger(value) || value <= 0 || value > hard) throw new EgressError("BUDGET");
@@ -33,7 +33,9 @@ export function createEgressSession(resolve: ResolveHost, send: RequestPinned = 
   let requests = 0;
   let bytes = 0;
 
-  const exchange: Exchange = async (input, method, client) => {
+  const run = async <T>(
+    method: SafeMethod, client: AbortSignal, send: (meter: Meter, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
     if (method !== "GET" && method !== "HEAD") throw new EgressError("PROTOCOL");
     if (lifetime.aborted || client.aborted) throw new EgressError("TIMEOUT");
     if (spent.signal.aborted || requests >= limits.requests || active >= limits.concurrent) throw new EgressError("BUDGET");
@@ -42,16 +44,13 @@ export function createEgressSession(resolve: ResolveHost, send: RequestPinned = 
     let responseBytes = 0;
     const signal = AbortSignal.any([client, spent.signal, lifetime, AbortSignal.timeout(limits.requestMs)]);
     try {
-      const destination = await resolveDestination(input, resolve, signal);
-      const response = await send(destination, method, (count) => {
+      const response = await send((count) => {
         responseBytes += count;
         bytes += count;
         if (bytes > limits.bytes) spent.abort();
         if (spent.signal.aborted || responseBytes > limits.response) throw new EgressError("BUDGET");
       }, signal);
       signal.throwIfAborted();
-      const redirect = redirectTarget(destination.url.href, response);
-      if (redirect) response.headers.location = redirect;
       return response;
     } catch (error) {
       if (spent.signal.aborted) throw new EgressError("BUDGET");
@@ -61,7 +60,19 @@ export function createEgressSession(resolve: ResolveHost, send: RequestPinned = 
       active--;
     }
   };
-  return { exchange, expire: lifetime, counts: () => ({ requests, bytes }) };
+  return { run, expire: lifetime, counts: () => ({ requests, bytes }) };
+}
+
+export function createEgressSession(resolve: ResolveHost, send: RequestPinned = requestPinned, caps = budgets) {
+  const budget = createEgressBudget(caps);
+  const exchange: Exchange = (input, method, client) => budget.run(method, client, async (meter, signal) => {
+    const destination = await resolveDestination(input, resolve, signal);
+    const response = await send(destination, method, meter, signal);
+    const redirect = redirectTarget(destination.url.href, response);
+    if (redirect) response.headers.location = redirect;
+    return response;
+  });
+  return { exchange, expire: budget.expire, counts: budget.counts };
 }
 
 async function readMessage(message: IncomingMessage, limit: number) {
@@ -83,11 +94,6 @@ function isRequest(value: unknown): value is Message {
 
 /** One private listener and budget per audit. It accepts a socket path, never a TCP bind. */
 export async function serveEgress(socketPath: string, session: ReturnType<typeof createEgressSession>) {
-  if (!isAbsolute(socketPath) || socketPath.includes("\0") || session.expire.aborted) throw new EgressError("PROTOCOL");
-  const directory = await lstat(dirname(socketPath));
-  if (!directory.isDirectory() || directory.uid !== process.getuid?.() || (directory.mode & 0o077) !== 0) {
-    throw new EgressError("PROTOCOL");
-  }
   const server = createServer({ requestTimeout: 3_000, headersTimeout: 2_000, maxHeaderSize: 4096 }, async (req, res) => {
     const client = new AbortController();
     // A slow local client must not retain a slot until the whole audit expires.
@@ -107,6 +113,16 @@ export async function serveEgress(socketPath: string, session: ReturnType<typeof
       res.end(JSON.stringify({ error: error instanceof EgressError ? error.message : "UPSTREAM" }));
     }
   });
+  return listenPrivateGateway(server, socketPath, session.expire);
+}
+
+export async function listenPrivateGateway(server: import("node:http").Server, socketPath: string, expire: AbortSignal) {
+  if (expire.aborted) throw new EgressError("TIMEOUT");
+  if (!isAbsolute(socketPath) || socketPath.includes("\0")) throw new EgressError("PROTOCOL");
+  const directory = await lstat(dirname(socketPath));
+  if (!directory.isDirectory() || directory.uid !== process.getuid?.() || (directory.mode & 0o077) !== 0) {
+    throw new EgressError("PROTOCOL");
+  }
   server.maxConnections = 12;
   server.maxRequestsPerSocket = 1;
   server.on("connect", (_, socket) => socket.destroy());
@@ -120,11 +136,11 @@ export async function serveEgress(socketPath: string, session: ReturnType<typeof
     stop();
     throw error;
   }
-  session.expire.addEventListener("abort", stop, { once: true });
-  if (session.expire.aborted) stop();
+  expire.addEventListener("abort", stop, { once: true });
+  if (expire.aborted) stop();
   return {
     close: async () => {
-      session.expire.removeEventListener("abort", stop);
+      expire.removeEventListener("abort", stop);
       if (!server.listening) return;
       const closed = once(server, "close");
       stop();

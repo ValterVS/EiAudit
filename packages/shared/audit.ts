@@ -78,7 +78,7 @@ export const auditResultSchema = z.object({
   execution: z.object({
     engine: z.string().max(40),
     durationMs: z.number().int().nonnegative(),
-    fixture: z.enum(["baseline", "issues"]),
+    fixture: z.enum(["baseline", "issues", "dynamic"]),
     resourceControl: z.enum(["verified", "fixture_lab"]).optional(),
     phases: z.array(z.object({ name: z.string().max(30), durationMs: z.number().int().nonnegative() })).max(12),
     requests: z.number().int().nonnegative(),

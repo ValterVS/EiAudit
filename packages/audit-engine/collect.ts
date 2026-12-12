@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { fixtureSchema, executionSchema, maxResultBytes, viewports, auditTimeoutSeconds, type Fixture } from "@eiaudit/shared/controlled";
 import { launchBrowser, measurePerformance, measureViewport } from "./browser.ts";
+import { serveDynamicGateway } from "./dynamic-fixture.ts";
+import { openDynamicNavigation } from "./dynamic-navigation.ts";
 import { fixturePath, isFixtureRequest, serveFixture } from "./fixture.ts";
 import { evaluated, measured, passiveHeaders, reviewMarkup, type CategoryResult } from "./findings.ts";
 
@@ -33,6 +35,21 @@ async function cpuTime() {
   return match ? Number(match[1]) / 1000 : undefined;
 }
 
+async function openLocalFixture(fixture: Fixture) {
+  const local = await serveFixture();
+  return {
+    ...local,
+    url: new URL(fixturePath(fixture), local.origin).href,
+    proxy: undefined,
+    navigation: undefined,
+    async httpStatus(target: string) {
+      if (!isFixtureRequest(local.origin, target, "HEAD")) throw new Error("POLICY_BLOCKED");
+      const response = await fetch(target, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(2_000) });
+      return response.status;
+    },
+  };
+}
+
 async function audit(fixture: Fixture, verifiedLimits: boolean) {
   const started = performance.now();
   const cpuStarted = verifiedLimits ? await cpuTime() : undefined;
@@ -46,14 +63,14 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
     }
   };
 
-  const browser = await measure("sandbox", launchBrowser);
+  const local = fixture === "dynamic" ? await openDynamicNavigation() : await openLocalFixture(fixture);
   try {
-    const local = await serveFixture();
+    const browser = await measure("sandbox", () => launchBrowser(local.proxy));
     try {
-      const url = new URL(fixturePath(fixture), local.origin).href;
-      const desktop = await measure("desktop", () => measureViewport(browser, local.origin, url, "desktop")).catch(() => undefined);
-      const mobile = await measure("mobile", () => measureViewport(browser, local.origin, url, "mobile")).catch(() => undefined);
-      const performanceResult = await measure("lighthouse", () => measurePerformance(url)).catch(() => undefined);
+      const { url, origin, proxy, navigation } = local;
+      const desktop = await measure("desktop", () => measureViewport(browser, origin, url, "desktop", navigation)).catch(() => undefined);
+      const mobile = await measure("mobile", () => measureViewport(browser, origin, url, "mobile", navigation)).catch(() => undefined);
+      const performanceResult = await measure("lighthouse", () => measurePerformance(url, proxy, navigation?.finalUrl)).catch(() => undefined);
 
       let seo: ReturnType<typeof reviewMarkup> | undefined;
       let seoResult: CategoryResult | undefined;
@@ -63,10 +80,9 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
           const source = { tool: "Verificação HTTP local", version: "1" };
           for (const resource of ["robots.txt", "sitemap.xml"]) {
             const target = new URL(`/${resource}`, local.origin).href;
-            if (!isFixtureRequest(local.origin, target, "HEAD")) throw new Error("POLICY_BLOCKED");
-            const response = await fetch(target, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(2_000) }).catch(() => undefined);
-            seo.metrics.push(response
-              ? measured(resource, response.status, "HTTP", source)
+            const status = await local.httpStatus(target).catch(() => undefined);
+            seo.metrics.push(status
+              ? measured(resource, status, "HTTP", source)
               : { status: "unavailable", name: resource, reason: "A consulta local falhou." });
           }
           seoResult = evaluated("seo", seo.metrics, seo.findings);
@@ -93,7 +109,7 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
         { status: "not_run", category: "ui_ux", reason: "ANALYSIS_PENDING" },
         { status: "not_run", category: "conversion", reason: "ANALYSIS_PENDING" },
       ];
-      const { limited, requests, responseBytes } = local.counts();
+      const { limited, requests, responseBytes } = await local.counts();
       if (limited) throw new Error("POLICY_BLOCKED");
 
       const cpuFinished = verifiedLimits ? await cpuTime() : undefined;
@@ -111,10 +127,10 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
       if (Buffer.byteLength(JSON.stringify(output.result)) > maxResultBytes) throw new Error("POLICY_BLOCKED");
       return output;
     } finally {
-      local.close();
+      await browser.close();
     }
   } finally {
-    await browser.close();
+    local.close();
   }
 }
 
@@ -125,7 +141,18 @@ export async function runFixtureCommand(requireResourceLimits: boolean) {
   try {
     verifyIsolatedProcess();
     if (requireResourceLimits) await verifyResourceLimits();
-    if (process.argv[2] === "--probe") {
+    if (process.argv[2] === "--gateway-dynamic") {
+      const gateway = await serveDynamicGateway();
+      process.stdout.write('{"gatewayReady":true}\n');
+      try {
+        await new Promise<void>((resolve) => {
+          process.once("SIGTERM", resolve);
+          process.once("SIGINT", resolve);
+        });
+      } finally {
+        await gateway.close();
+      }
+    } else if (process.argv[2] === "--probe") {
       const browser = await launchBrowser();
       await browser.close();
       process.stdout.write('{"ready":true}\n');

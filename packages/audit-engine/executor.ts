@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { auditErrorCodeSchema, type AuditErrorCode } from "@eiaudit/shared";
@@ -10,6 +11,7 @@ const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROX
 const imageTag = "eiaudit-executor:local";
 const labImageTag = "eiaudit-fixture-lab:local";
 const seccompProfile = fileURLToPath(new URL("./chromium-seccomp.json", import.meta.url));
+const dynamicLabel = "eiaudit.dynamic=true";
 
 export class ExecutorError extends Error {
   constructor(readonly code: AuditErrorCode) {
@@ -25,6 +27,17 @@ function readProtocol(stdout: string) {
   }
 }
 
+function isolatedFlags(image: string) {
+  return [
+    "--pull=never", "--init", "--network=none", "--ipc=private",
+      "--read-only", "--tmpfs", "/tmp:size=384m,mode=1777,nosuid,nodev,noexec", "--shm-size=256m",
+      "--cap-drop=ALL", "--security-opt=no-new-privileges", "--security-opt", `seccomp=${seccompProfile}`, "--user=10001:10001",
+      "--memory=1536m", "--memory-swap=1536m", "--cpus=2", "--pids-limit=256",
+      ...proxies.flatMap((name) => ["--env", `${name}=`, "--env", `${name.toLowerCase()}=`]),
+      ...(image === labImageTag ? ["--ulimit", "cpu=120:120", "--ulimit", "nproc=256:256"] : []),
+  ];
+}
+
 async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: AbortSignal, image = imageTag) {
   const maxSeconds = input === "--probe" ? 50 : auditTimeoutSeconds;
   const timeout = AbortSignal.timeout(maxSeconds * 1000);
@@ -32,15 +45,29 @@ async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: A
   if (signal.aborted) throw new ExecutorError("TIMEOUT");
 
   const container = `eiaudit-job-${randomUUID()}`;
+  const volume = `${container}-ipc`;
+  const gateway = `${container}-gateway`;
   const common = { signal, maxBuffer: maxExecutorBytes, windowsHide: true };
   try {
+    if (input === "dynamic") {
+      await docker("docker", ["volume", "create", "--label", dynamicLabel, volume], common);
+      await docker("docker", [
+        "create", "--rm", "--label", dynamicLabel, "--name", gateway, ...isolatedFlags(image),
+        "--mount", `type=volume,src=${volume},dst=/run/eiaudit`,
+        image, "--gateway-dynamic",
+      ], common);
+      await docker("docker", ["start", gateway], common);
+      let ready = false;
+      for (let i = 0; i < 25 && !ready; i++) {
+        const { stdout } = await docker("docker", ["logs", gateway], common);
+        ready = stdout.includes('{"gatewayReady":true}');
+        if (!ready) await delay(200, undefined, { signal });
+      }
+      if (!ready) throw new ExecutorError("EXECUTOR_UNAVAILABLE");
+    }
     await docker("docker", [
-      "create", "--pull=never", "--init", "--name", container, "--network=none", "--ipc=private",
-      "--read-only", "--tmpfs", "/tmp:size=384m,mode=1777,nosuid,nodev,noexec", "--shm-size=256m",
-      "--cap-drop=ALL", "--security-opt=no-new-privileges", "--security-opt", `seccomp=${seccompProfile}`, "--user=10001:10001",
-      "--memory=1536m", "--memory-swap=1536m", "--cpus=2", "--pids-limit=256",
-      ...proxies.flatMap((name) => ["--env", `${name}=`, "--env", `${name.toLowerCase()}=`]),
-      ...(image === labImageTag ? ["--ulimit", "cpu=120:120", "--ulimit", "nproc=256:256"] : []),
+      "create", ...(input === "dynamic" ? ["--rm", "--label", dynamicLabel] : []), "--name", container, ...isolatedFlags(image),
+      ...(input === "dynamic" ? ["--mount", `type=volume,src=${volume},dst=/run/eiaudit,readonly`] : []),
       image, input,
     ], common);
     const { stdout } = await docker("docker", ["start", "--attach", container], common);
@@ -58,8 +85,38 @@ async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: A
     );
     throw new ExecutorError(result.success ? result.data : "EXECUTOR_UNAVAILABLE");
   } finally {
-    await docker("docker", ["rm", "-f", container], { windowsHide: true, timeout: 5_000 })
-      .catch(() => {});
+    const cleanup = { windowsHide: true, timeout: 12_000 };
+    await Promise.all([container, ...(input === "dynamic" ? [gateway] : [])].map((name) =>
+      docker("docker", ["rm", "-f", name], cleanup).catch(() => {}),
+    ));
+    if (input === "dynamic") {
+      for (let retry = 0; retry < 3; retry++) {
+        try {
+          await docker("docker", ["volume", "rm", volume], cleanup);
+          break;
+        } catch {
+          if (retry < 2) await delay(300);
+        }
+      }
+    }
+  }
+}
+
+/** Sweep only unattached, expired volumes created by this audit runner. */
+export async function reapExpiredDynamicVolumes() {
+  const options = { timeout: 5_000, maxBuffer: 64 * 1024, windowsHide: true };
+  const { stdout } = await docker("docker", [
+    "volume", "ls", "-q", "--filter", `label=${dynamicLabel}`, "--filter", "dangling=true",
+  ], options);
+  const cutoff = Date.now() - 15 * 60_000;
+  for (const volume of stdout.trim().split(/\s+/)) {
+    if (!/^eiaudit-job-[\da-f-]{36}-ipc$/.test(volume)) continue;
+    try {
+      const { stdout: created } = await docker("docker", ["volume", "inspect", "--format", "{{.CreatedAt}}", volume], options);
+      if (Date.parse(created.trim()) < cutoff) await docker("docker", ["volume", "rm", volume], options);
+    } catch {
+      // Another worker can remove the volume or Docker can reject removal if it is in use.
+    }
   }
 }
 

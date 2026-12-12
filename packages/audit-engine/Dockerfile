@@ -22,7 +22,7 @@ RUN --mount=type=secret,id=proxy_ca,target=/etc/ssl/certs/ca-certificates.crt,mo
 COPY --chmod=0644 packages/shared/*.ts packages/shared/
 COPY --chmod=0644 packages/security/*.ts packages/security/
 COPY --chmod=0644 packages/audit-engine/*.ts packages/audit-engine/
-RUN chmod 0755 /opt/eiaudit/packages /opt/eiaudit/packages/shared /opt/eiaudit/packages/security /opt/eiaudit/packages/audit-engine
+RUN chmod 0755 /opt/eiaudit/packages /opt/eiaudit/packages/shared /opt/eiaudit/packages/security /opt/eiaudit/packages/audit-engine && install -d -m 0700 -o 10001 -g 10001 /run/eiaudit
 ENV HOME=/tmp XDG_CACHE_HOME=/tmp/cache CHROMIUM_PATH=/usr/bin/chromium
 USER 10001:10001
 ENTRYPOINT ["node", "packages/audit-engine/main.ts"]

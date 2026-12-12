@@ -1,6 +1,6 @@
 import { auditIdSchema, auditJobSchema, type AuditErrorCode } from "@eiaudit/shared";
 import {
-  auditTimeoutSeconds, controlledFixtures, executionSchema, maxResultBytes, maxScreenshotBytes, viewports,
+  auditTimeoutSeconds, controlledFixtures, dynamicFinalUrl, executionSchema, maxResultBytes, maxScreenshotBytes, viewports,
   type AuditExecution, type Fixture, type Viewport,
 } from "@eiaudit/shared/controlled";
 import { readDatabaseEnv } from "@eiaudit/shared/env";
@@ -157,7 +157,7 @@ export async function finishAudit(id: string, attempt: number, fixture: Fixture,
       result,
       engineVersion: result.execution!.engine,
       errorCode: status === "FAILED" ? "CHECK_UNAVAILABLE" : null,
-      finalUrl: controlledFixtures[fixture],
+      finalUrl: fixture === "dynamic" ? dynamicFinalUrl : controlledFixtures[fixture],
       updatedAt: new Date(),
       finishedAt: new Date(),
     }).where(guardAttempt(id, attempt)).returning({ id: audits.id });

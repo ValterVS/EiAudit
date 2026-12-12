@@ -19,7 +19,8 @@ const keptHeaders = [
   "location", "content-type", "content-security-policy", "content-security-policy-report-only",
   "x-content-type-options", "x-frame-options", "strict-transport-security", "permissions-policy",
   "referrer-policy", "x-robots-tag", "cross-origin-resource-policy", "cross-origin-opener-policy",
-  "cross-origin-embedder-policy", "access-control-allow-origin",
+  "cross-origin-embedder-policy", "access-control-allow-origin", "content-length",
+  "cache-control", "etag", "last-modified", "vary",
 ];
 
 function responseMetadata(headers: IncomingHttpHeaders) {
@@ -31,7 +32,10 @@ function responseMetadata(headers: IncomingHttpHeaders) {
   return result;
 }
 
-export const requestPinned: RequestPinned = async (destination, method, meter, signal) => {
+export async function streamPinned<T>(
+  destination: Destination, method: SafeMethod, meter: Meter, signal: AbortSignal,
+  consume: (status: number, headers: Record<string, string>, chunks: AsyncIterable<Buffer>) => Promise<T>,
+): Promise<T> {
   signal.throwIfAborted();
   if (isIP(destination.address) !== destination.family) throw new EgressError("DESTINATION");
   const tcp = connect({ host: destination.address, port: destination.port, family: destination.family, signal });
@@ -83,17 +87,25 @@ export const requestPinned: RequestPinned = async (destination, method, meter, s
     const headers = responseMetadata(response.headers);
     // Account for received headers as well as application data, including later-rejected bodies.
     meter(response.rawHeaders.reduce((size, value) => size + Buffer.byteLength(value) + 2, 16));
-    const chunks: Buffer[] = [];
-    for await (const chunk of response) {
-      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      meter(bytes.length);
-      chunks.push(bytes);
+    async function* measuredBody() {
+      for await (const chunk of response) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        meter(bytes.length);
+        yield bytes;
+      }
     }
-    return { status, headers, body: Buffer.concat(chunks) };
+    return await consume(status, headers, measuredBody());
   } finally {
     agent.destroy();
     tls?.destroy();
     tcp.destroy();
     signal.removeEventListener("abort", stop);
   }
-};
+}
+
+export const requestPinned: RequestPinned = (destination, method, meter, signal) =>
+  streamPinned(destination, method, meter, signal, async (status, headers, chunks) => {
+    const body: Buffer[] = [];
+    for await (const chunk of chunks) body.push(chunk);
+    return { status, headers, body: Buffer.concat(body) };
+  });

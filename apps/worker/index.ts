@@ -1,4 +1,4 @@
-import { ExecutorError, verifyExecutor } from "@eiaudit/audit-engine";
+import { ExecutorError, reapExpiredDynamicVolumes, verifyExecutor } from "@eiaudit/audit-engine";
 import { connectDatabase } from "@eiaudit/database";
 import { expireAbandonedAudits, openAuditQueue } from "@eiaudit/database/audit-work";
 import { controlledMode } from "@eiaudit/shared/controlled";
@@ -19,6 +19,7 @@ async function main() {
   }
   const { DATABASE_URL } = readDatabaseEnv();
   await verifyExecutor();
+  await reapExpiredDynamicVolumes();
   const { client, db } = connectDatabase(DATABASE_URL);
   const shutdown = new AbortController();
   process.once("SIGINT", () => shutdown.abort());

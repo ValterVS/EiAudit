@@ -18,7 +18,7 @@ const signal = new AbortController().signal;
 function localPeer(port: number, secure = false): Destination {
   const hostname = "lab.example.org";
   return { url: new URL(`${secure ? "https" : "http"}://${hostname}/proof`), hostname, address: "127.0.0.1",
-    family: 4, port: port as 80 | 443 };
+    family: 4, port };
 }
 
 it("keeps the Unix socket private and applies DNS policy before the connector", async () => {
@@ -129,5 +129,50 @@ it("terminates a real local connection when body budget or deadline is exceeded"
   } finally {
     server.closeAllConnections();
     server.close();
+  }
+});
+
+it("streams a real HTTP response over Unix and blocks submissions and CONNECT", async () => {
+  const { request } = await import("node:http");
+  const { serveNativeProxy } = await import("../../packages/security/native-proxy");
+  const upstreamHit = vi.fn();
+  const upstream = serveHttp((req, res) => {
+    upstreamHit(req.method, req.headers.host, req.url);
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.write("fixture ");
+    res.end("body");
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  const endpoint = upstream.address();
+  if (!endpoint || typeof endpoint === "string") throw new Error("INVALID_TEST_PORT");
+  const directory = await mkdtemp(join(tmpdir(), "eiaudit-proxy-"));
+  const socketPath = join(directory, "gateway.sock");
+  const gateway = await serveNativeProxy(socketPath, {
+    authorize: async (input) => {
+      if (input !== "http://lab.example.org/proof") throw new Error("FORBIDDEN");
+      return localPeer(endpoint.port);
+    },
+    redirect: () => undefined,
+  });
+  const ask = async (method: string, path = "http://lab.example.org/proof") => {
+    const req = request({ method, path, socketPath, headers: { Host: "lab.example.org" }, signal: AbortSignal.timeout(2000) });
+    const ready = once(req, "response");
+    req.end();
+    const [res] = await ready;
+    let body = "";
+    for await (const chunk of res) body += String(chunk);
+    return { status: res.statusCode, body };
+  };
+  try {
+    expect(await ask("GET")).toEqual({ status: 200, body: "fixture body" });
+    expect(await ask("POST")).toMatchObject({ status: 403 });
+    expect(await ask("GET", "http://127.0.0.1/")).toMatchObject({ status: 403 });
+    await expect(ask("CONNECT", "lab.example.org:443")).rejects.toThrow();
+    expect(upstreamHit).toHaveBeenCalledExactlyOnceWith("GET", "lab.example.org", "/proof");
+  } finally {
+    await gateway.close();
+    upstream.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

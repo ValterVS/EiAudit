@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { controlledFixtures, dynamicFinalUrl } from "../../packages/shared/controlled";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { inArray } from "drizzle-orm";
-import { user } from "../../packages/database/schema";
+import { eq, inArray } from "drizzle-orm";
+import { audits, user } from "../../packages/database/schema";
 import { connectTestDatabase } from "../database";
 
 const password = "e2e-fixture-only-password";
@@ -84,6 +87,80 @@ test("submits a real controlled job and keeps the result and screenshots private
   } finally {
     await outsider.close();
     await db.delete(user).where(inArray(user.email, [owner, other]));
+    await client.end();
+  }
+});
+
+test("renders a dynamic job through the private gateway and persists Lighthouse and screenshots", async ({ page }) => {
+  const email = `${randomUUID()}@example.test`;
+  const { db, client } = connectTestDatabase();
+  try {
+    await register(page, email);
+    await page.getByRole("link", { name: "Nova auditoria" }).click();
+    await page.getByLabel("URL do site").fill(controlledFixtures.dynamic);
+    await page.getByRole("button", { name: "Analisar site" }).click();
+    await expect(page).toHaveURL(/\/audits\/[\da-f-]+$/);
+    const id = new URL(page.url()).pathname.split("/").at(-1)!;
+    await expect(page.getByText("Concluída", { exact: true })).toBeVisible({ timeout: 95_000 });
+    const [audit] = await db.select().from(audits).where(eq(audits.id, id));
+    expect(audit).toMatchObject({
+      fixture: "dynamic", requestedUrl: controlledFixtures.dynamic, finalUrl: dynamicFinalUrl,
+    });
+    expect(audit.result?.execution?.pageSignals?.headings).toContain("Renderização dinâmica confirmada");
+    expect(audit.result?.categories.some((category) =>
+      category.category === "performance" && category.status === "evaluated" &&
+      category.score?.methodology.includes("Lighthouse") &&
+      category.metrics.some((metric) => metric.name === "LCP" && metric.status === "measured"),
+    )).toBe(true);
+    expect(audit.result?.categories.some((category) =>
+      category.category === "accessibility" && category.status === "evaluated" &&
+      category.findings.some((finding) => finding.id.includes("button-name")),
+    )).toBe(true);
+    for (const viewport of ["desktop", "mobile"]) {
+      const png = await page.request.get(`/api/audits/${id}/screenshots/${viewport}`);
+      expect(png.ok()).toBe(true);
+      expect((await png.body()).readUInt32BE(16)).toBe(viewport === "desktop" ? 1440 : 390);
+    }
+    await save(page, "dynamic-result");
+  } finally {
+    await db.delete(user).where(eq(user.email, email));
+    await client.end();
+  }
+});
+
+const docker = promisify(execFile);
+const dynamicFilter = ["--filter", "label=eiaudit.dynamic=true"];
+async function dynamicObjects() {
+  const flags = { timeout: 4000, maxBuffer: 16384 };
+  const [containers, volumes] = await Promise.all([
+    docker("docker", ["ps", "-a", "-q", ...dynamicFilter], flags),
+    docker("docker", ["volume", "ls", "-q", ...dynamicFilter], flags),
+  ]);
+  return [containers.stdout.trim(), volumes.stdout.trim()];
+}
+
+test("cancels during dynamic navigation and removes both containers and the socket volume", async ({ page }) => {
+  const email = `${randomUUID()}@example.test`;
+  const { db, client } = connectTestDatabase();
+  try {
+    await register(page, email);
+    await page.getByRole("link", { name: "Nova auditoria" }).click();
+    await page.getByLabel("URL do site").fill(controlledFixtures.dynamic);
+    await page.getByRole("button", { name: "Analisar site" }).click();
+    await expect(page).toHaveURL(/\/audits\/[\da-f-]+$/);
+    await expect.poll(async () => {
+      const flags = { timeout: 4000, maxBuffer: 16384 };
+      const { stdout } = await docker("docker", ["ps", "--format", "{{.Names}}", ...dynamicFilter], flags);
+      const gateway = stdout.trim().split("\n").find((name) => name.endsWith("-gateway"));
+      if (!gateway) return false;
+      const logs = await docker("docker", ["logs", gateway], flags).catch(() => undefined);
+      return logs?.stdout.includes("DYNAMIC_DOCUMENT_SERVED") ?? false;
+    }, { timeout: 80_000, intervals: [350, 500] }).toBe(true);
+    await page.getByRole("button", { name: "Cancelar auditoria" }).click();
+    await expect(page.getByText("Cancelada", { exact: true })).toBeVisible();
+    await expect.poll(dynamicObjects, { timeout: 18_000 }).toEqual(["", ""]);
+  } finally {
+    await db.delete(user).where(eq(user.email, email));
     await client.end();
   }
 });
