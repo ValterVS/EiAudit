@@ -1,14 +1,15 @@
 import { auditIdSchema, auditJobSchema, type AuditErrorCode } from "@eiaudit/shared";
 import { reportQueue } from "@eiaudit/shared/diagnosis";
 import {
-  auditTimeoutSeconds, controlledFixtures, dynamicFinalUrl, executionSchema, maxResultBytes, maxScreenshotBytes, viewports,
+  auditTimeoutSeconds, controlledFixtures, fixtureFinalUrl, executionSchema, maxResultBytes, maxScreenshotBytes, viewports,
   type AuditExecution, type Fixture, type Viewport,
 } from "@eiaudit/shared/controlled";
 import { readDatabaseEnv } from "@eiaudit/shared/env";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { fromDrizzle, PgBoss } from "pg-boss";
+import { creditBalance, readAuditCreditCost, recordAuditReservation, settleAuditCredit } from "./credits";
 import { getDatabase } from "./index";
-import { auditScreenshots, audits, user } from "./schema";
+import { auditScreenshots, audits, creditMovements, user } from "./schema";
 
 export const auditQueue = "controlled-audit-v1";
 export const maxAttempts = 2;
@@ -47,12 +48,12 @@ export function auditQueueProducer() {
 
 type Submission =
   | { status: "accepted"; id: string }
-  | { status: "active" | "limit" | "invalid" };
+  | { status: "active" | "limit" | "invalid" | "credits" };
 
 export async function submitAudit(
-  ownerId: string, fixture: Fixture, key: string, queue: PgBoss, db = getDatabase(),
+  ownerId: string, fixture: Fixture, key: string, queue: PgBoss, db = getDatabase(), cost = readAuditCreditCost(),
 ): Promise<Submission> {
-  if (!auditIdSchema.safeParse(key).success) return { status: "invalid" };
+  if (!auditIdSchema.safeParse(key).success || cost === undefined || !Number.isInteger(cost) || cost < 0 || cost > 100) return { status: "invalid" };
   return db.transaction(async (tx) => {
     // Serialize the quota check and request creation for this owner.
     const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
@@ -64,16 +65,18 @@ export async function submitAudit(
     const [running] = await tx.select({ id: audits.id }).from(audits)
       .where(and(eq(audits.ownerId, ownerId), sql`${audits.fixture} is not null`, inArray(audits.status, active))).limit(1);
     if (running) return { status: "active" };
-    const [recent] = await tx.select({ count: sql<number>`count(*)::int` }).from(audits)
-      .where(and(
-        eq(audits.ownerId, ownerId),
-        sql`${audits.fixture} is not null and ${audits.createdAt} >= now() - interval '1 hour'`,
-      ));
+    const [recent] = await tx.select({
+      count: sql<number>`count(*) filter (where ${creditMovements.createdAt} >= now() - interval '1 hour')::int`,
+      usedKey: sql<boolean>`coalesce(bool_or(${creditMovements.requestKey} = ${key}), false)`,
+    }).from(creditMovements).where(and(eq(creditMovements.ownerId, ownerId), eq(creditMovements.kind, "reserve")));
+    if (recent.usedKey) return { status: "invalid" };
     if (recent.count >= auditsPerHour) return { status: "limit" };
+    if (cost && await creditBalance(ownerId, tx) < cost) return { status: "credits" };
 
     const [record] = await tx.insert(audits)
       .values({ ownerId, fixture, requestedUrl: controlledFixtures[fixture], idempotencyKey: key })
       .returning({ id: audits.id });
+    await recordAuditReservation(tx, { ownerId, auditId: record.id, requestKey: key, cost });
     const job = auditJobSchema.parse({ version: 1, auditId: record.id });
     const queued = await queue.send(auditQueue, job, { id: record.id, db: fromDrizzle(tx, sql) });
     if (!queued) throw new Error("AUDIT_QUEUE_WRITE_FAILED");
@@ -92,6 +95,7 @@ export async function cancelOwnedAudit(ownerId: string, id: string, queue: PgBos
       )).returning({ id: audits.id });
     if (!cancelled.length) return false;
     await queue.cancel(auditQueue, id, { db: fromDrizzle(tx, sql) });
+    await settleAuditCredit(tx, id, false);
     return true;
   });
 }
@@ -116,15 +120,22 @@ export async function isCurrentAttempt(id: string, attempt: number, db = getData
 }
 
 export function markAuditFailed(id: string, attempt: number, errorCode: AuditErrorCode, db = getDatabase()) {
-  return db.update(audits).set({ status: "FAILED", errorCode, updatedAt: new Date(), finishedAt: new Date() })
-    .where(guardAttempt(id, attempt));
+  return db.transaction(async (tx) => {
+    const [failed] = await tx.update(audits).set({ status: "FAILED", errorCode, updatedAt: new Date(), finishedAt: new Date() })
+      .where(guardAttempt(id, attempt)).returning({ id: audits.id });
+    if (failed) await settleAuditCredit(tx, id, false);
+  });
 }
 
 export function expireAbandonedAudits(db = getDatabase(), now = new Date()) {
   const cutoff = new Date(now.getTime() - 15 * 60_000);
-  return db.update(audits)
-    .set({ status: "FAILED", errorCode: "TIMEOUT", updatedAt: now, finishedAt: now })
-    .where(and(sql`${audits.fixture} is not null`, inArray(audits.status, active), lt(audits.updatedAt, cutoff)));
+  return db.transaction(async (tx) => {
+    const expired = await tx.update(audits)
+      .set({ status: "FAILED", errorCode: "TIMEOUT", updatedAt: now, finishedAt: now })
+      .where(and(sql`${audits.fixture} is not null`, inArray(audits.status, active), lt(audits.updatedAt, cutoff)))
+      .returning({ id: audits.id });
+    for (const audit of expired) await settleAuditCredit(tx, audit.id, false);
+  });
 }
 
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -158,12 +169,13 @@ export async function finishAudit(id: string, attempt: number, fixture: Fixture,
       result,
       engineVersion: result.execution!.engine,
       errorCode: status === "FAILED" ? "CHECK_UNAVAILABLE" : null,
-      finalUrl: fixture === "dynamic" ? dynamicFinalUrl : controlledFixtures[fixture],
+      finalUrl: fixtureFinalUrl(fixture),
       updatedAt: new Date(),
       finishedAt: new Date(),
     }).where(guardAttempt(id, attempt)).returning({ id: audits.id });
     if (!record) return undefined;
     if (images.length) await tx.insert(auditScreenshots).values(images);
+    await settleAuditCredit(tx, id, status !== "FAILED");
     return status;
   });
 }

@@ -25,7 +25,7 @@ function newClientIp() {
 function call(path: string, options: { body?: object; cookie?: string; from?: string; ip?: string } = {}) {
   const headers = new Headers({
     origin: options.from ?? origin,
-    "x-forwarded-for": options.ip ?? newClientIp(),
+    "x-eiaudit-peer": options.ip ?? newClientIp(),
     "content-type": "application/json",
   });
   if (options.cookie) headers.set("cookie", options.cookie);
@@ -98,14 +98,49 @@ describe("PostgreSQL and Better Auth", () => {
   });
 
   it("blocks untrusted origins and excessive login attempts", async () => {
-    const body = { email: emailA, password: "incorrect-password" };
-    const foreign = await call("sign-in/email", { body, from: "https://other.example" });
+    const body = { email: `${randomUUID()}@example.test`, password: "incorrect-password" };
+    const foreign = await call("sign-in/email", { body: { ...body, email: emailA }, from: "https://other.example" });
     expect(foreign.status).toBe(403);
 
     const ip = newClientIp();
     for (let attempt = 0; attempt < 8; attempt++) {
       expect((await call("sign-in/email", { ip, body })).status).toBe(401);
     }
-    expect((await call("sign-in/email", { ip, body })).status).toBe(429);
+    expect((await call("sign-in/email", { ip: newClientIp(), body })).status).toBe(429);
   });
+});
+
+it("verifies addresses, resets passwords and revokes sessions through a captured mail transport", async () => {
+  const sent: { kind: string; email: string; url: string }[] = [];
+  const mailAuth = createAuth({
+    DATABASE_URL: testDatabaseUrl(), BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: randomBytes(48).toString("base64url"),
+  }, db, async (message) => { sent.push(message); });
+  const email = `${randomUUID()}@example.test`;
+  const peer = newClientIp();
+  async function request(path: string, body?: object, cookie?: string) {
+    return mailAuth.handler(new Request(new URL(path, origin), {
+      method: body ? "POST" : "GET",
+      headers: { origin, "content-type": "application/json", "x-eiaudit-peer": peer, ...(cookie ? { cookie } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    }));
+  }
+  const signup = await request("/api/auth/sign-up/email", { name: "Pessoa de teste", email, password });
+  expect(signup.status).toBe(200);
+  users.push((await signup.json()).user.id);
+  expect(sent[0]).toMatchObject({ kind: "verification", email });
+  expect((await request("/api/auth/sign-in/email", { email, password })).status).toBe(403);
+  expect((await request(sent[0].url)).status).toBeLessThan(400);
+  const login = await request("/api/auth/sign-in/email", { email, password });
+  expect(login.status).toBe(200);
+  const cookie = login.headers.getSetCookie().find((value) => value.startsWith("better-auth.session_token="))?.split(";")[0];
+  expect(cookie).toBeDefined();
+  expect((await request("/api/auth/request-password-reset", { email, redirectTo: `${origin}/login` })).status).toBe(200);
+  const reset = sent.find((message) => message.kind === "reset");
+  expect(reset?.email).toBe(email);
+  const newPassword = "another-fixture-password-only-02";
+  const token = new URL(reset!.url).pathname.split("/").at(-1);
+  expect((await request("/api/auth/reset-password", { token, newPassword })).status).toBe(200);
+  expect(await (await request("/api/auth/get-session", undefined, cookie)).json()).toBeNull();
+  expect((await request("/api/auth/sign-in/email", { email, password: newPassword })).status).toBe(200);
 });

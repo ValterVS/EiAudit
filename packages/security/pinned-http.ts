@@ -35,6 +35,7 @@ function responseMetadata(headers: IncomingHttpHeaders) {
 export async function streamPinned<T>(
   destination: Destination, method: SafeMethod, meter: Meter, signal: AbortSignal,
   consume: (status: number, headers: Record<string, string>, chunks: AsyncIterable<Buffer>) => Promise<T>,
+  ca?: Buffer,
 ): Promise<T> {
   signal.throwIfAborted();
   if (isIP(destination.address) !== destination.family) throw new EgressError("DESTINATION");
@@ -53,6 +54,7 @@ export async function streamPinned<T>(
         socket: tcp,
         servername: isIP(destination.hostname) ? undefined : destination.hostname,
         rejectUnauthorized: true,
+        ...(ca ? { ca } : {}),
         checkServerIdentity: (_name, certificate) => checkServerIdentity(destination.hostname, certificate),
         ALPNProtocols: ["http/1.1"],
       });

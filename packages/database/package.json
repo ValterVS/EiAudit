@@ -6,7 +6,10 @@
     ".": "./index.ts",
     "./schema": "./schema.ts",
     "./audit-work": "./audit-work.ts",
-    "./diagnosis": "./diagnosis.ts"
+    "./diagnosis": "./diagnosis.ts",
+    "./credits": "./credits.ts",
+    "./retention": "./retention.ts",
+    "./auth-limits": "./auth-limits.ts"
   },
   "dependencies": {
     "@eiaudit/shared": "workspace:*",

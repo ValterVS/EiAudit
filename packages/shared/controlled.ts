@@ -5,9 +5,15 @@ export const controlledFixtures = {
   baseline: "https://eiaudit-demo.example.org/",
   issues: "https://eiaudit-demo.example.org/problemas",
   dynamic: "http://eiaudit-demo.example.org/dinamica",
+  https_dynamic: "https://eiaudit-demo.example.org/dinamica-segura",
 } as const;
 export const dynamicFinalUrl = new URL("/renderizada", controlledFixtures.dynamic).href;
-export const fixtureSchema = z.enum(["baseline", "issues", "dynamic"]);
+export const httpsFinalUrl = new URL("/renderizada-segura", controlledFixtures.https_dynamic).href;
+export const fixtureSchema = z.enum(["baseline", "issues", "dynamic", "https_dynamic"]);
+export function fixtureFinalUrl(fixture: Fixture) {
+  if (fixture === "https_dynamic") return httpsFinalUrl;
+  return fixture === "dynamic" ? dynamicFinalUrl : controlledFixtures[fixture];
+}
 export const viewportSchema = z.enum(["desktop", "mobile"]);
 export type Fixture = z.infer<typeof fixtureSchema>;
 export type Viewport = z.infer<typeof viewportSchema>;

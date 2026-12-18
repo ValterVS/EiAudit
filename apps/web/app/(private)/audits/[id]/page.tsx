@@ -10,7 +10,7 @@ import { AuditRefresh } from "../../../../components/audit-refresh";
 import { AuditResultView, AuditScreenshots } from "../../../../components/audit-result";
 import { DiagnosisInterpretations, DiagnosisPlan, DiagnosisSummary } from "../../../../components/diagnosis-report";
 import { requireSession } from "../../../../lib/session";
-import { cancelAudit } from "../../../audit-action";
+import { cancelAudit, deleteAudit } from "../../../audit-action";
 
 export const metadata: Metadata = { title: "Detalhes da auditoria" };
 
@@ -24,7 +24,7 @@ const failureText: Partial<Record<AuditErrorCode, string>> = {
 };
 
 export default async function AuditPage({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ cancel?: string; diagnosis?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ cancel?: string; diagnosis?: string; delete?: string }>;
 }) {
   const [{ user }, { id }, query] = await Promise.all([requireSession(), params, searchParams]);
   const audit = await findOwnedAudit(user.id, id);
@@ -69,6 +69,17 @@ export default async function AuditPage({ params, searchParams }: {
             <a className="button button-outline diagnosis-request" href={`/api/audits/${id}/pdf`}>Exportar relatório em PDF</a>
           </section>
         </>
+      )}
+      {query.delete === "unavailable" && <p role="status">A exclusão está indisponível. Aguarde o fim do processamento e tente novamente.</p>}
+      {["COMPLETED", "PARTIAL", "FAILED", "CANCELLED"].includes(audit.status) && !processingReport && (
+        <details className="audit-report diagnosis-section">
+          <summary>Excluir auditoria</summary>
+          <p>Exclui este relatório, as capturas e o diagnóstico.</p>
+          <form className="diagnosis-request" action={deleteAudit}>
+            <input type="hidden" name="auditId" value={id} />
+            <button className="button button-outline">Confirmar exclusão</button>
+          </form>
+        </details>
       )}
     </>
   );

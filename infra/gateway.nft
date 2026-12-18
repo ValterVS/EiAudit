@@ -34,6 +34,7 @@ table inet eiaudit_gateway {
 
   chain input {
     type filter hook input priority filter; policy drop;
+    iifname "lo" ip daddr 127.0.0.1 accept
     ct state established,related accept
     ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
   }
@@ -44,6 +45,7 @@ table inet eiaudit_gateway {
 
   chain output {
     type filter hook output priority filter; policy drop;
+    oifname "lo" ip daddr 127.0.0.1 accept
     ct state invalid drop
     ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
     fib daddr type local drop

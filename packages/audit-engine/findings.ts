@@ -79,14 +79,16 @@ export function reviewMarkup(html: string, headers: Record<string, string>, orig
   };
 }
 
-export function passiveHeaders(headers: Record<string, string>) {
+export function passiveHeaders(headers: Record<string, string>, labTls = false) {
   const source = { tool: "Resposta HTTP da fixture", version: "1" };
   const names = ["strict-transport-security", "content-security-policy", "x-content-type-options", "x-frame-options", "referrer-policy", "permissions-policy"];
   const metrics: Metric[] = names.map((name) => measured(name, headers[name] ? 1 : 0, "presente", source));
   metrics.push(
-    { status: "not_run", name: "Certificado TLS", reason: "A fixture isolada é servida localmente por HTTP." },
-    { status: "not_run", name: "Redirecionamento HTTP → HTTPS", reason: "Não há origem HTTPS na fixture." },
-    { status: "not_run", name: "Conteúdo misto", reason: "Requer uma página HTTPS." },
+    labTls
+      ? measured("Certificado TLS upstream da fixture", 1, "validado", { tool: "Gateway / PKI de laboratório" })
+      : { status: "not_run", name: "Certificado TLS", reason: "A fixture isolada é servida localmente por HTTP." },
+    { status: "not_run", name: "Redirecionamento HTTP → HTTPS", reason: labTls ? "O perfil HTTPS admite somente origens HTTPS." : "Não há origem HTTPS na fixture." },
+    { status: "not_run", name: "Conteúdo misto", reason: labTls ? "O perfil do gateway bloqueia recursos HTTP antes da coleta." : "Requer uma página HTTPS." },
   );
   const findings = [];
   if (!headers["x-content-type-options"]) {

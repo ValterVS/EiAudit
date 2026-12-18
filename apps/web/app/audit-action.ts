@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { auditQueueProducer, cancelOwnedAudit, submitAudit } from "@eiaudit/database/audit-work";
+import { deleteOwnedAudit } from "@eiaudit/database/retention";
 import { maxAuditUrlLength, validateAuditUrl } from "@eiaudit/security";
 import { auditIdSchema, auditRequestSchema } from "@eiaudit/shared";
 import { controlledMode, fixtureForUrl } from "@eiaudit/shared/controlled";
@@ -60,6 +61,7 @@ export async function requestAudit(_state: AuditFormState, form: FormData): Prom
     active: "Já existe uma auditoria ativa nesta conta. Consulte o histórico.",
     limit: "O limite de quatro auditorias por hora foi atingido. Tente novamente mais tarde.",
     invalid: "Não foi possível registrar esta solicitação.",
+    credits: "Saldo insuficiente para solicitar uma auditoria.",
   };
   return { status: "unavailable", message: messages[submission.status] };
 }
@@ -75,4 +77,20 @@ export async function cancelAudit(form: FormData) {
   }
   revalidatePath("/audits");
   redirect(`/audits/${id.data}`);
+}
+
+export async function deleteAudit(form: FormData) {
+  const { user } = await requireSession();
+  const id = auditIdSchema.safeParse(form.get("auditId"));
+  if (!id.success) return;
+  let removed = false;
+  try {
+    removed = await deleteOwnedAudit(user.id, id.data);
+  } catch {
+    // Preserve the report page and keep database details private.
+  }
+  if (!removed) redirect(`/audits/${id.data}?delete=unavailable`);
+  revalidatePath("/audits");
+  revalidatePath("/dashboard");
+  redirect("/audits");
 }

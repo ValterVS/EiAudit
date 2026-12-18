@@ -80,7 +80,7 @@ export async function reserveDiagnosis(config: LiveConfig, reportId: string, own
     if (!current) return false;
     const charged = sql`coalesce(${reportSpending.actualNanos}, ${reportSpending.reservedNanos})`;
     const [sums] = await tx.select({
-      exceeded: sql<boolean>`coalesce(bool_or(${reportSpending.actualNanos} > ${reportSpending.reservedNanos}), false)`,
+      exceeded: sql<boolean>`coalesce(bool_or(${reportSpending.countingMismatch} or ${reportSpending.actualNanos} > ${reportSpending.reservedNanos}), false)`,
       total: sql<string>`coalesce(sum(${charged}), 0)::text`,
       account: sql<string>`coalesce(sum(${charged}) filter (where ${reportSpending.ownerId} = ${ownerId}
         and ${reportSpending.createdAt} >= date_trunc('day', now(), 'UTC')), 0)::text`,
@@ -96,14 +96,14 @@ export async function reserveDiagnosis(config: LiveConfig, reportId: string, own
   });
 }
 
-export async function reconcileDiagnosis(config: LiveConfig, reportId: string, attempt: number, usage: ProviderUsage | undefined, db = getDatabase()) {
+export async function reconcileDiagnosis(config: LiveConfig, reportId: string, attempt: number, usage: ProviderUsage | undefined, db = getDatabase(), countingMismatch = false) {
   if (!usage) return true; // A request with unknown billing keeps its full reservation.
   const actualNanos = meteredCost(config, usage);
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(3257196321::bigint)`);
-    await tx.update(reportSpending).set({ actualNanos, usage, accountedAt: new Date() }).where(and(
+    await tx.update(reportSpending).set({ actualNanos, usage, countingMismatch, accountedAt: new Date() }).where(and(
       eq(reportSpending.reportId, reportId), eq(reportSpending.attempt, attempt), isNull(reportSpending.accountedAt),
     ));
   });
-  return usage.input <= config.inputTokens && usage.output <= config.outputTokens;
+  return !countingMismatch && usage.input <= config.inputTokens && usage.output <= config.outputTokens;
 }

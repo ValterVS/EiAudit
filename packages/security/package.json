@@ -6,6 +6,7 @@
     ".": "./url.ts",
     "./gateway": "./gateway.ts",
     "./native-proxy": "./native-proxy.ts",
+    "./inspection-proxy": "./inspection-proxy.ts",
     "./destination": "./destination.ts"
   },
   "dependencies": {

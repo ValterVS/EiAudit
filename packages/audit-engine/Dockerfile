@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4f
 RUN --mount=type=secret,id=proxy_ca,target=/etc/ssl/certs/ca-certificates.crt,mode=0444 \
     sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
     apt-get update && \
-    apt-get install -y --no-install-recommends chromium chromium-sandbox fonts-liberation && \
+    apt-get install -y --no-install-recommends chromium chromium-sandbox fonts-liberation libnss3-tools openssl && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/eiaudit

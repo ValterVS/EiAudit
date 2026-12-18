@@ -63,7 +63,7 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
     }
   };
 
-  const local = fixture === "dynamic" ? await openDynamicNavigation() : await openLocalFixture(fixture);
+  const local = (fixture === "dynamic" || fixture === "https_dynamic") ? await openDynamicNavigation(fixture) : await openLocalFixture(fixture);
   try {
     const browser = await measure("sandbox", () => launchBrowser(local.proxy));
     try {
@@ -103,7 +103,7 @@ async function audit(fixture: Fixture, verifiedLimits: boolean) {
         performanceResult ?? { status: "unavailable", category: "performance", reason: "CHECK_UNAVAILABLE" },
         seoResult ?? { status: "unavailable", category: "seo", reason: "CHECK_UNAVAILABLE" },
         accessibilityResult ?? { status: "unavailable", category: "accessibility", reason: "CHECK_UNAVAILABLE" },
-        desktop || mobile ? passiveHeaders((desktop ?? mobile)!.headers)
+        desktop || mobile ? passiveHeaders((desktop ?? mobile)!.headers, fixture === "https_dynamic")
           : { status: "unavailable", category: "passive_security", reason: "CHECK_UNAVAILABLE" },
         responsiveness ?? { status: "unavailable", category: "responsiveness", reason: "CHECK_UNAVAILABLE" },
         { status: "not_run", category: "ui_ux", reason: "ANALYSIS_PENDING" },
@@ -141,8 +141,8 @@ export async function runFixtureCommand(requireResourceLimits: boolean) {
   try {
     verifyIsolatedProcess();
     if (requireResourceLimits) await verifyResourceLimits();
-    if (process.argv[2] === "--gateway-dynamic") {
-      const gateway = await serveDynamicGateway();
+    if (process.argv[2] === "--gateway-dynamic" || process.argv[2] === "--gateway-https") {
+      const gateway = await serveDynamicGateway(process.argv[2] === "--gateway-https");
       process.stdout.write('{"gatewayReady":true}\n');
       try {
         await new Promise<void>((resolve) => {

@@ -22,7 +22,7 @@ const policy = diagnosisConfig({
   EIAUDIT_AI_APPROVED_MODEL: "fixture-model", EIAUDIT_AI_INPUT_NANOS: "10", EIAUDIT_AI_OUTPUT_NANOS: "20",
   EIAUDIT_AI_INPUT_BOUND: "2000", EIAUDIT_AI_OUTPUT_LIMIT: "500", EIAUDIT_AI_ANALYSIS_NANOS: "60000",
   EIAUDIT_AI_DAILY_NANOS: "60000", EIAUDIT_AI_GLOBAL_NANOS: "60000",
-});
+}, { model: "fixture-model", inputNanos: 10n, outputNanos: 20n, maximumInput: 2000 });
 if (policy.mode !== "live") throw new Error("Expected test policy");
 const live: LiveConfig = policy;
 
@@ -121,6 +121,7 @@ test("serializes reservations, applies account and instance limits and retains u
   const items = [first.id, same.id, different.id, outside.id];
   await Promise.all(items.map((id) => claimDiagnosis(id, db)));
   const daily = { ...live, dailyNanos: live.reservation };
+  expect(await reserveDiagnosis({ ...daily, profile: "changed" }, first.id, owner, 1, db)).toBe(false);
   const bids = await Promise.all([
     reserveDiagnosis(daily, first.id, owner, 1, db), reserveDiagnosis(daily, same.id, owner, 1, db),
   ]);
