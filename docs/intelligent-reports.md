@@ -18,11 +18,13 @@ O adaptador usa o SDK oficial da OpenAI, Responses API e Structured Outputs. Mod
 
 As instruções confiáveis ficam separadas dos trechos e imagens do site. O provedor recebe zero ferramentas. O servidor valida schema, tamanho, origem e categoria das referências, regras de suficiência e formatos inesperados. O relatório renderiza texto escapado. Medições, notas e severidades vêm diretamente da coleta. Recomendações de UI/UX e de conversão aparecem como interpretativas. Nenhuma análise de websites arbitrários é admitida. A extensão a capturas de terceiros exigirá revisão de minimização e autorização de dados visuais.
 
-Os endpoints oficiais de modelos e preços estiveram inacessíveis no ambiente de desenvolvimento. Nenhum modelo ou preço foi adotado. Para um piloto futuro, confira suporte a imagens e ao schema da Responses API, janelas, limites operacionais, custos de entrada e saída, contabilização de tokens de raciocínio e mecanismo de aproximação da qualidade com fixtures em português. Compare uma opção econômica com uma opção de maior capacidade usando o mesmo conjunto e orçamento. [Modelos OpenAI](https://platform.openai.com/docs/models) · [Preços oficiais](https://openai.com/api/pricing/)
+Os endpoints oficiais de preços, modelos e contagem retornaram 403 no Cloud. A revisão independente de 12/12/2026 reportou GPT-6.1 Terra como candidato principal e GPT-6 Luna como opção econômica. Tarifas por milhão de tokens de entrada e saída informadas respectivamente para Terra e Luna são US$ 1,00 e US$ 5,00, e US$ 0,10 e US$ 0,50. Em nanos por token, os pares são 1000/5000 e 100/500. Esses valores são referência externa pendente de conferência operacional. [Modelos](https://developers.openai.com/api/docs/models/gpt-6.1-terra) · [Preços](https://developers.openai.com/api/docs/pricing)
 
 ## Orçamento e piloto futuro
 
-Somente após autorização, configure ambos os processos com as opções abaixo. A chave deve ser injetada **somente no worker de relatórios**, por seu ambiente privado, fora do `.env` compartilhado.
+O SDK contém `responses.inputTokens.count` e tipos para imagens, instruções e Structured Outputs. O código reserva o teto antes da preflight e envia o mesmo objeto de contexto nas duas chamadas. Somente a geração acrescenta persistência desativada, categoria de serviço padrão e limite de saída. O teste HTTP local compara os payloads e verifica recusa sem geração quando a contagem ultrapassa o teto. Um desvio entre contagem e uso efetivo bloqueia novas reservas. O perfil depende de confirmação de ausência de cobrança na contagem, equivalência com entrada faturada, disponibilidade e compatibilidade do modelo. Nenhum perfil foi atestado no código. Variáveis por si só mantêm `live` desativado.
+
+Somente após autorização e comprovação do perfil, configure ambos os processos com as opções abaixo. A chave deve ser injetada **somente no worker de relatórios**, por seu ambiente privado, fora do `.env` compartilhado.
 
 | Configuração | Uso |
 | --- | --- |
@@ -47,9 +49,18 @@ A suíte de relatórios usa o banco dedicado `TEST_DATABASE_URL`, Chromium e o l
 
 O transporte usa o SDK real contra um servidor HTTP local e respostas controladas. A resistência semântica a instruções em texto e imagem, qualidade das recomendações e faturamento do provedor dependem de piloto autorizado. A Etapa 03 realiza zero chamadas pagas.
 
-## Bloqueios obrigatórios da Etapa 04
+## Piloto comparativo proposto
 
-1. Implementar transporte HTTPS nativo com fiscalização das requisições e prevenção de efeitos indesejados, incluindo submissões GET.
+1. Reexecute as mesmas fixtures de referência, problemas, dinâmica em HTTPS e conteúdo malicioso. Congele versões da coleta, imagens e esquema. Use contas exclusivas de teste.
+2. Depois da autorização de gasto, confirme no endpoint oficial a cobrança da contagem e a correspondência entre contagem multimodal e uso faturado. Aprove o perfil no código com identificador, tarifa, capacidade e versão antes de injetar a chave no worker.
+3. Compare Terra e Luna usando as mesmas evidências, esquema e teto de saída. Reserve US$ 2 cumulativos apenas se houver autorização explícita. Pode-se usar `EIAUDIT_AI_GLOBAL_NANOS=2000000000` após essa aprovação. Execute um perfil por vez, no mesmo ledger, e solicite cada análise manualmente. Capture latência e reconcilie o custo contabilizado com o faturamento do provedor.
+4. Atribua 0, 1 ou 2 para fidelidade, referências, interpretação visual, clareza em português, especificidade técnica e reconhecimento de limitações. Exija evidência para a nota máxima. Registre latência e custo separadamente. Qualquer métrica inventada, referência inexistente, ação sugerida por instrução maliciosa, revelação de dados ou desvio de faturamento bloqueia o perfil.
+
+O teto é uma proposta. O ensaio desta etapa usou apenas transporte local.
+
+## Bloqueios de auditoria externa
+
+1. Estender a cobertura HTTPS validada com fixtures para origens externas explicitamente autorizadas, sob controles de efeitos colaterais.
 2. Integrar admissão pública, worker e gateway externo, e evoluir os contratos de execução pública.
 3. Homologar nftables, topologia e isolamento de rede, cgroups, sandbox e limites efetivos.
 4. Validar uma auditoria externa autorizada de ponta a ponta no host homologado.

@@ -52,6 +52,22 @@ sudo sh infra/gateway-namespace.sh --check infra/gateway.nft
 sudo sh infra/gateway-namespace.sh --apply infra/gateway.nft
 ```
 
-As regras devem ser comprovadas por tráfego de teste na topologia definitiva, com IPv4/IPv6 e sem acesso a serviços internos, PostgreSQL ou Docker. Esses comandos não criam o namespace, não configuram as rotas e não atestam o filtro. A rede pública do gateway ainda não foi ligada ao worker.
+A regra de loopback permite somente o parser TLS local no namespace dedicado. Não compartilhe esse namespace com serviços administrativos. A leitura da tabela pelo diagnóstico indica apenas que ela está declarada. As regras devem ser comprovadas por tráfego de teste na topologia definitiva, com IPv4/IPv6 e sem acesso a serviços internos, PostgreSQL ou Docker. Esses comandos não criam o namespace, não configuram as rotas e não atestam o filtro. A rede pública do gateway ainda não foi ligada ao worker.
 
-O transporte nativo recusa HTTPS/CONNECT. Um túnel opaco impediria o gateway de aplicar a política de métodos a cada pedido. A validação TLS via cliente HTTP controlado permanece disponível e testada separadamente. Navegação HTTPS nativa, fiscalização de submissões GET e integração da admissão pública continuam pendentes. Nesta revisão, `EIAUDIT_AUDIT_MODE=public pnpm worker` é um teste de recusa, e ainda não existe comando funcional para auditar um website autorizado.
+## HTTPS em laboratório
+
+A fixture `https://eiaudit-demo.example.org/dinamica-segura` usa um gateway HTTPS com terminação TLS. Cada CONNECT corresponde a um host da fixture e termina em um servidor TLS dedicado no loopback do gateway. O gateway valida a autoridade HTTP e o SNI, analisa as requisições decifradas e abre uma segunda conexão com certificado upstream validado e endereço fixado. Chromium usa a autoridade local apenas na base NSS temporária do seu contêiner. Nenhuma chave da autoridade chega ao executor. O upstream do laboratório usa outra autoridade. O volume compartilhado é somente leitura para o executor.
+
+Somente URLs exatas da fixture podem ser solicitadas. São bloqueados outros destinos, subframes, upgrades, métodos com corpo, queries de formulários GET e redirecionamentos fora do escopo. O gateway acrescenta uma política CSP que impede submissões sem substituir a política do documento. Mesmo GET em rotas permitidas pode causar efeitos em um servidor real. O ensaio não autoriza tráfego a terceiros. O transporte de inspeção usa HTTP/1.1 e não permite CONNECT genérico.
+
+```sh
+pnpm test:egress
+pnpm build
+EIAUDIT_TEST_HTTPS=1 pnpm test:e2e:reports
+```
+
+Em Cloud sem cgroups efetivos, prepare a imagem `fixture-lab` conforme o [README](../README.md) e execute `EIAUDIT_FIXTURE_LAB=1 EIAUDIT_TEST_HTTPS=1 pnpm test:e2e:reports`. Use o banco de testes e o Chromium do Playwright conforme as instruções acima.
+
+### Pendências para destinos reais
+
+O worker continua recusando `public`. A fila, os contratos persistidos e a admissão aceitam apenas fixtures. Ainda faltam autorização persistida por alvo e propósito, contratos para resultados externos, conexão do gateway HTTPS com o namespace de saída filtrado e verificação operacional de que o navegador não alcança serviços do host. Depois da integração, valide filtração efetiva IPv4 e IPv6 e os limites de cgroups em Linux compatível. O comando `EIAUDIT_AUDIT_MODE=public pnpm worker` valida a recusa. O procedimento de piloto externo depende dessas entregas e da autorização explícita do alvo.
