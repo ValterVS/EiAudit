@@ -44,18 +44,26 @@ async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: A
   const signal = cancellation ? AbortSignal.any([cancellation, timeout]) : timeout;
   if (signal.aborted) throw new ExecutorError("TIMEOUT");
 
+  const paired = input === "dynamic" || input === "https_dynamic";
   const container = `eiaudit-job-${randomUUID()}`;
   const volume = `${container}-ipc`;
   const gateway = `${container}-gateway`;
   const common = { signal, maxBuffer: maxExecutorBytes, windowsHide: true };
   try {
-    if (input === "dynamic") {
+    if (paired) {
       await docker("docker", ["volume", "create", "--label", dynamicLabel, volume], common);
       await docker("docker", [
         "create", "--rm", "--label", dynamicLabel, "--name", gateway, ...isolatedFlags(image),
         "--mount", `type=volume,src=${volume},dst=/run/eiaudit`,
-        image, "--gateway-dynamic",
+        image, input === "https_dynamic" ? "--gateway-https" : "--gateway-dynamic",
       ], common);
+    }
+    await docker("docker", [
+      "create", ...(paired ? ["--rm", "--label", dynamicLabel] : []), "--name", container, ...isolatedFlags(image),
+      ...(paired ? ["--mount", `type=volume,src=${volume},dst=/run/eiaudit,readonly`] : []),
+      image, input,
+    ], common);
+    if (paired) {
       await docker("docker", ["start", gateway], common);
       let ready = false;
       for (let i = 0; i < 25 && !ready; i++) {
@@ -65,11 +73,6 @@ async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: A
       }
       if (!ready) throw new ExecutorError("EXECUTOR_UNAVAILABLE");
     }
-    await docker("docker", [
-      "create", ...(input === "dynamic" ? ["--rm", "--label", dynamicLabel] : []), "--name", container, ...isolatedFlags(image),
-      ...(input === "dynamic" ? ["--mount", `type=volume,src=${volume},dst=/run/eiaudit,readonly`] : []),
-      image, input,
-    ], common);
     const { stdout } = await docker("docker", ["start", "--attach", container], common);
     const output = readProtocol(stdout);
     if (!output) throw new ExecutorError("INTERNAL_ERROR");
@@ -86,10 +89,10 @@ async function runIsolatedContainer(input: Fixture | "--probe", cancellation?: A
     throw new ExecutorError(result.success ? result.data : "EXECUTOR_UNAVAILABLE");
   } finally {
     const cleanup = { windowsHide: true, timeout: 12_000 };
-    await Promise.all([container, ...(input === "dynamic" ? [gateway] : [])].map((name) =>
+    await Promise.all([container, ...(paired ? [gateway] : [])].map((name) =>
       docker("docker", ["rm", "-f", name], cleanup).catch(() => {}),
     ));
-    if (input === "dynamic") {
+    if (paired) {
       for (let retry = 0; retry < 3; retry++) {
         try {
           await docker("docker", ["volume", "rm", volume], cleanup);

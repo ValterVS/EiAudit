@@ -92,3 +92,5 @@ Veja o [procedimento de homologação](docs/public-egress.md) para rodar o fluxo
 As auditorias com resultado incluem exportação privada em PDF. Para experimentar o diagnóstico offline, defina `EIAUDIT_AI_MODE=simulated` e `EIAUDIT_AI_SIMULATION=1` para a web e o worker independente. Execute `pnpm worker:reports` e solicite a análise em um relatório de fixture. A web funciona com o diagnóstico desativado por padrão.
 
 Veja os [comandos de teste, controle financeiro e requisitos de piloto](docs/intelligent-reports.md).
+
+A fixture dinâmica HTTPS está em `https://eiaudit-demo.example.org/dinamica-segura`. Consulte o [ensaio HTTPS](docs/public-egress.md) para reproduzir e a [preparação do beta privado](docs/private-beta.md) para créditos, retenção e operação.

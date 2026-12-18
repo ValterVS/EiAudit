@@ -52,7 +52,7 @@ export function startReportWorker(
           outcome: "error" as const, code: signal.aborted ? "TIMEOUT" as const : "PROVIDER_UNAVAILABLE" as const,
         }));
         if (configuration.mode === "live" &&
-          !(await reconcileDiagnosis(configuration, job.id, attempt, "usage" in output ? output.usage : undefined, db))) {
+          !(await reconcileDiagnosis(configuration, job.id, attempt, "usage" in output ? output.usage : undefined, db, "countingMismatch" in output && output.countingMismatch === true))) {
           await finish({ status: "UNAVAILABLE", error: "CONFIGURATION" });
           return;
         }

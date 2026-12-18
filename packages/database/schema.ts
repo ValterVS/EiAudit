@@ -85,7 +85,7 @@ export const audits = pgTable("audits", {
   uniqueIndex("audits_owner_idempotency_idx").on(table.ownerId, table.idempotencyKey),
   uniqueIndex("audits_owner_active_idx").on(table.ownerId)
     .where(sql`${table.fixture} is not null and ${table.status} in ('QUEUED', 'RUNNING')`),
-  check("audits_controlled_fixture", sql`${table.fixture} in ('baseline', 'issues', 'dynamic')`),
+  check("audits_controlled_fixture", sql`${table.fixture} in ('baseline', 'issues', 'dynamic', 'https_dynamic')`),
   check("audits_result_version_positive", sql`${table.resultVersion} > 0`),
   check("audits_requested_url_length", sql`length(${table.requestedUrl}) between 1 and 2048`),
   check("audits_final_url_length", sql`length(${table.finalUrl}) between 1 and 2048`),
@@ -134,6 +134,7 @@ export const reportSpending = pgTable("report_spending", {
   ownerId: text("owner_id").notNull(),
   attempt: integer("attempt").notNull(),
   reservedNanos: bigint("reserved_nanos", { mode: "bigint" }).notNull(),
+  countingMismatch: boolean("counting_mismatch").default(false).notNull(),
   actualNanos: bigint("actual_nanos", { mode: "bigint" }),
   usage: jsonb("usage").$type<ProviderUsage>(),
   createdAt: instant("created_at").notNull().defaultNow(),
@@ -141,4 +142,26 @@ export const reportSpending = pgTable("report_spending", {
 }, (table) => [
   primaryKey({ columns: [table.reportId, table.attempt] }),
   index("report_spending_owner_day").on(table.ownerId, table.createdAt),
+]);
+
+export const creditKind = pgEnum("credit_kind", ["grant", "reserve", "consume", "refund"]);
+export const creditMovements = pgTable("credit_movements", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  ownerId: text("owner_id").notNull(),
+  auditId: uuid("audit_id"),
+  requestKey: uuid("request_key"),
+  kind: creditKind("kind").notNull(),
+  delta: integer("delta").notNull(),
+  createdAt: instant("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("credit_owner_history").on(table.ownerId, table.createdAt),
+  uniqueIndex("credit_reserve_identity").on(table.auditId).where(sql`${table.kind} = 'reserve'`),
+  uniqueIndex("credit_settlement_identity").on(table.auditId).where(sql`${table.kind} in ('consume', 'refund')`),
+  uniqueIndex("credit_request_identity").on(table.ownerId, table.kind, table.requestKey),
+  check("credit_movement_valid", sql`
+    (${table.kind} = 'grant' and ${table.delta} between 1 and 10000 and ${table.auditId} is null and ${table.requestKey} is not null) or
+    (${table.kind} = 'reserve' and ${table.delta} between -100 and 0 and ${table.auditId} is not null) or
+    (${table.kind} = 'consume' and ${table.delta} = 0 and ${table.auditId} is not null and ${table.requestKey} is null) or
+    (${table.kind} = 'refund' and ${table.delta} between 0 and 100 and ${table.auditId} is not null and ${table.requestKey} is null)
+  `),
 ]);

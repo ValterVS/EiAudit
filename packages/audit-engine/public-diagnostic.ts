@@ -27,8 +27,22 @@ export async function diagnosePublicHost() {
       executor = error instanceof ExecutorError ? error.code : "EXECUTOR_UNAVAILABLE";
     }
   }
+  let gatewayNamespace = "NOT_VISIBLE";
+  let gatewayFilter = "NOT_VERIFIED";
+  try {
+    const { stdout } = await execute("ip", ["netns", "list"], { timeout: 3_000, maxBuffer: 8192 });
+    if (stdout.split("\n").some((line) => /^eiaudit-gateway(?:\s|$)/.test(line))) {
+      gatewayNamespace = "PRESENT";
+      await execute("ip", ["netns", "exec", "eiaudit-gateway", "nft", "list", "table", "inet", "eiaudit_gateway"],
+        { timeout: 3_000, maxBuffer: 64 * 1024 });
+      gatewayFilter = "DECLARED";
+    }
+  } catch {
+    // An unreadable namespace or ruleset does not establish filtering.
+  }
   return {
-    dockerControllers, executor,
+    dockerControllers, executor, gatewayNamespace, gatewayFilter,
+    externalPipeline: "NOT_INTEGRATED" as const,
     // An independent host-level egress filter and browser-path tests are required.
     // Capabilities advertised by Docker never attest deployment isolation.
     publicReady: false as const,

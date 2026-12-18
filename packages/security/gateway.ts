@@ -116,7 +116,10 @@ export async function serveEgress(socketPath: string, session: ReturnType<typeof
   return listenPrivateGateway(server, socketPath, session.expire);
 }
 
-export async function listenPrivateGateway(server: import("node:http").Server, socketPath: string, expire: AbortSignal) {
+export async function listenPrivateGateway(
+  server: import("node:http").Server, socketPath: string, expire: AbortSignal,
+  onConnect: (request: IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void = (_, socket) => { socket.destroy(); },
+) {
   if (expire.aborted) throw new EgressError("TIMEOUT");
   if (!isAbsolute(socketPath) || socketPath.includes("\0")) throw new EgressError("PROTOCOL");
   const directory = await lstat(dirname(socketPath));
@@ -125,7 +128,7 @@ export async function listenPrivateGateway(server: import("node:http").Server, s
   }
   server.maxConnections = 12;
   server.maxRequestsPerSocket = 1;
-  server.on("connect", (_, socket) => socket.destroy());
+  server.on("connect", onConnect);
   server.on("upgrade", (_, socket) => socket.destroy());
   const stop = () => { server.close(); server.closeAllConnections(); };
   server.listen(socketPath);

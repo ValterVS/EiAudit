@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { controlledFixtures, dynamicFinalUrl } from "../../packages/shared/controlled";
+import { auditTimeoutSeconds, controlledFixtures, dynamicFinalUrl } from "../../packages/shared/controlled";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -130,16 +130,20 @@ test("renders a dynamic job through the private gateway and persists Lighthouse 
 
 const docker = promisify(execFile);
 const dynamicFilter = ["--filter", "label=eiaudit.dynamic=true"];
-async function dynamicObjects() {
+async function dynamicObjects(job: string) {
   const flags = { timeout: 4000, maxBuffer: 16384 };
   const [containers, volumes] = await Promise.all([
-    docker("docker", ["ps", "-a", "-q", ...dynamicFilter], flags),
+    docker("docker", ["ps", "-a", "--format", "{{.Names}}", ...dynamicFilter], flags),
     docker("docker", ["volume", "ls", "-q", ...dynamicFilter], flags),
   ]);
-  return [containers.stdout.trim(), volumes.stdout.trim()];
+  const names = containers.stdout.trim().split("\n");
+  const mounted = volumes.stdout.trim().split("\n");
+  return [names.includes(job), names.includes(`${job}-gateway`), mounted.includes(`${job}-ipc`)];
 }
 
 test("cancels during dynamic navigation and removes both containers and the socket volume", async ({ page }) => {
+  test.setTimeout((auditTimeoutSeconds + 40) * 1_000);
+  let job: string | undefined;
   const email = `${randomUUID()}@example.test`;
   const { db, client } = connectTestDatabase();
   try {
@@ -154,11 +158,15 @@ test("cancels during dynamic navigation and removes both containers and the sock
       const gateway = stdout.trim().split("\n").find((name) => name.endsWith("-gateway"));
       if (!gateway) return false;
       const logs = await docker("docker", ["logs", gateway], flags).catch(() => undefined);
-      return logs?.stdout.includes("DYNAMIC_DOCUMENT_SERVED") ?? false;
-    }, { timeout: 80_000, intervals: [350, 500] }).toBe(true);
+      if (!logs?.stdout.includes("DYNAMIC_DOCUMENT_SERVED")) return false;
+      job = gateway.replace(/-gateway$/, "");
+      return true;
+    }, { timeout: auditTimeoutSeconds * 1_000, intervals: [350, 500] }).toBe(true);
+    const started = job;
+    if (!started) throw new Error("Expected an active fixture job");
     await page.getByRole("button", { name: "Cancelar auditoria" }).click();
     await expect(page.getByText("Cancelada", { exact: true })).toBeVisible();
-    await expect.poll(dynamicObjects, { timeout: 18_000 }).toEqual(["", ""]);
+    await expect.poll(() => dynamicObjects(started), { timeout: 18_000 }).toEqual([false, false, false]);
   } finally {
     await db.delete(user).where(eq(user.email, email));
     await client.end();

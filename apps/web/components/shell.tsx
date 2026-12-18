@@ -14,6 +14,7 @@ export function SiteHeader({ privateArea = false }: { privateArea?: boolean }) {
             <>
               <Link href="/dashboard">Painel</Link>
               <Link href="/audits">Histórico</Link>
+              <Link href="/account">Conta</Link>
               <Logout />
             </>
           ) : (

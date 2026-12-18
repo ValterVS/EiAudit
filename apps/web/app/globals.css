@@ -360,3 +360,6 @@ button:disabled { opacity: .7; }
 .diagnosis-limits small { color: var(--muted); }
 .report-indicators > div { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .report-indicators dd { font-size: 1.05rem; font-weight: 700; }
+
+.credit-movement { display: flex; justify-content: space-between; gap: 1rem; padding: 0.85rem 1rem; }
+.credit-movement + .credit-movement { border-top: 1px solid var(--line); }

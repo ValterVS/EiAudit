@@ -4,7 +4,7 @@ import { diagnosisSchema, providerUsageSchema, type Diagnosis, type DiagnosisErr
 import type { LiveConfig } from "@eiaudit/shared/diagnosis-config";
 import type { PreparedEvidence } from "./evidence.ts";
 
-export type ProviderResult = { usage?: ProviderUsage } & (
+export type ProviderResult = { usage?: ProviderUsage; countingMismatch?: true } & (
   | { outcome: "response"; value: unknown }
   | { outcome: "error"; code: DiagnosisError; retry?: boolean }
 );
@@ -22,29 +22,41 @@ export const createOpenAiClient = (apiKey: string) =>
 
 export function openAiProvider(config: LiveConfig, client: OpenAI): DiagnosisProvider {
   return async (evidence, signal) => {
-    const approxInput = Buffer.byteLength(evidence.text) + 4096 + 8192 * evidence.visuals.length;
-    if (approxInput > config.inputTokens) {
-      return { outcome: "error", code: "CONFIGURATION", usage: { input: 0, output: 0, reasoning: 0 } };
+    const common = {
+      model: config.model,
+      instructions,
+      tools: [],
+      tool_choice: "none" as const,
+      truncation: "disabled" as const,
+      text: { format: zodTextFormat(diagnosisSchema, "eiaudit_diagnosis") },
+      input: [{
+        role: "user" as const,
+        content: [
+          { type: "input_text" as const, text: evidence.text },
+          ...evidence.visuals.flatMap(({ id, data }) => [
+            { type: "input_text" as const, text: id },
+            { type: "input_image" as const, image_url: data, detail: "low" as const },
+          ]),
+        ],
+      }],
+    };
+    const notGenerated = { input: 0, output: 0, reasoning: 0 };
+    let counted: number;
+    try {
+      const count = await client.responses.inputTokens.count(common, { signal });
+      if (count.object !== "response.input_tokens" || !Number.isSafeInteger(count.input_tokens) ||
+        count.input_tokens <= 0 || count.input_tokens > config.inputTokens) {
+        return { outcome: "error", code: "CONFIGURATION", usage: notGenerated };
+      }
+      counted = count.input_tokens;
+    } catch {
+      return { outcome: "error", code: signal.aborted ? "TIMEOUT" : "PROVIDER_UNAVAILABLE", usage: notGenerated };
     }
+    if (signal.aborted) return { outcome: "error", code: "TIMEOUT", usage: notGenerated };
+
     try {
       const response = await client.responses.create({
-        model: config.model,
-        instructions,
-        store: false,
-        tools: [],
-        tool_choice: "none",
-        max_output_tokens: config.outputTokens,
-        text: { format: zodTextFormat(diagnosisSchema, "eiaudit_diagnosis") },
-        input: [{
-          role: "user",
-          content: [
-            { type: "input_text", text: evidence.text },
-            ...evidence.visuals.flatMap(({ id, data }) => [
-              { type: "input_text" as const, text: id },
-              { type: "input_image" as const, image_url: data, detail: "low" as const },
-            ]),
-          ],
-        }],
+        ...common, store: false, service_tier: "default", max_output_tokens: config.outputTokens,
       }, { signal });
       const parsed = providerUsageSchema.safeParse({
         input: response.usage?.input_tokens,
@@ -52,6 +64,9 @@ export function openAiProvider(config: LiveConfig, client: OpenAI): DiagnosisPro
         reasoning: response.usage?.output_tokens_details?.reasoning_tokens ?? null,
       });
       const usage = parsed.success ? parsed.data : undefined;
+      if (usage && usage.input !== counted) {
+        return { outcome: "error", code: "CONFIGURATION", usage, countingMismatch: true };
+      }
       if (response.output?.some((item) => item.type === "message" &&
         item.content.some((content) => content.type === "refusal"))) {
         return { outcome: "error", code: "REFUSED", usage };

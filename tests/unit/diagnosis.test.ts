@@ -14,6 +14,8 @@ const liveSettings = {
   EIAUDIT_AI_DAILY_NANOS: "20000000", EIAUDIT_AI_GLOBAL_NANOS: "30000000",
 };
 
+const verification = { model: "fixture-model", inputNanos: 125n, outputNanos: 500n, maximumInput: 26000 };
+
 const technical: AuditResult = {
   version: 1,
   categories: [
@@ -44,9 +46,13 @@ test("requires a complete authorized rate profile and computes integer usage cos
   expect(diagnosisConfig({ ...liveSettings, EIAUDIT_AI_LIVE_AUTHORIZED: "0" }).mode).toBe("disabled");
   expect(diagnosisConfig({ ...liveSettings, EIAUDIT_AI_APPROVED_MODEL: "unknown" }).mode).toBe("disabled");
   expect(diagnosisConfig({ ...liveSettings, EIAUDIT_AI_OUTPUT_NANOS: "unknown" }).mode).toBe("disabled");
-  const live = diagnosisConfig(liveSettings);
+  expect(diagnosisConfig(liveSettings).mode).toBe("disabled");
+  const live = diagnosisConfig(liveSettings, verification);
   if (live.mode !== "live") throw new Error("Expected live config");
   expect(live.reservation).toBe(3_750_000n);
+  expect(Object.isFrozen(live)).toBe(true);
+  expect(diagnosisConfig({ ...liveSettings, EIAUDIT_AI_GLOBAL_NANOS: "40000000" }, verification))
+    .toMatchObject({ mode: "live", profile: expect.not.stringMatching(live.profile) });
   expect(meteredCost(live, { input: 1200, output: 350 })).toBe(325_000n);
 });
 
@@ -85,7 +91,7 @@ test("minimizes evidence, preserves source classifications and validates referen
 });
 
 test("exercises Responses SDK over local HTTP with image input, refusal, incomplete output and outage", async () => {
-  const live = diagnosisConfig(liveSettings);
+  const live = diagnosisConfig(liveSettings, verification);
   if (live.mode !== "live") throw new Error("Expected live config");
   const { evidence, valid } = await scenario();
   const usage = { input_tokens: 900, output_tokens: 400, output_tokens_details: { reasoning_tokens: 180 } };
@@ -93,9 +99,19 @@ test("exercises Responses SDK over local HTTP with image input, refusal, incompl
   const ok = { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(valid) }] }], usage };
   let result: unknown = ok;
   let input = "";
+  let preflight: unknown;
+  let tokens = 900;
   let status = 200;
   const server = createServer(async (request, response) => {
-    for await (const chunk of request) input += String(chunk);
+    let body = "";
+    for await (const chunk of request) body += String(chunk);
+    if (request.url === "/v1/responses/input_tokens") {
+      preflight = JSON.parse(body);
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ object: "response.input_tokens", input_tokens: tokens }));
+      return;
+    }
+    input = body;
     if (result === "timeout") return;
     response.writeHead(request.url === "/v1/responses" ? status : 404, { "Content-Type": "application/json" });
     response.end(JSON.stringify(result));
@@ -107,18 +123,27 @@ test("exercises Responses SDK over local HTTP with image input, refusal, incompl
     const client = createOpenAiClient("fixture-test-only").withOptions({ baseURL: `http://127.0.0.1:${address.port}/v1` });
     const provider = openAiProvider(live, client);
     const call = () => provider(evidence, AbortSignal.timeout(3000));
+    tokens = 1025;
     const smallerInput = openAiProvider({ ...live, inputTokens: 1024 }, client);
     expect(await smallerInput(evidence, AbortSignal.timeout(3000))).toEqual({
       outcome: "error", code: "CONFIGURATION", usage: { input: 0, output: 0, reasoning: 0 },
     });
     expect(input).toBe("");
+    tokens = 900;
     expect(await call()).toEqual({ outcome: "response", value: valid, usage: expectedUsage });
     const sent = JSON.parse(input);
     expect(sent).toMatchObject({ model: "fixture-model", tools: [], tool_choice: "none", store: false,
       text: { format: { type: "json_schema", strict: true } }, input: [{ role: "user" }] });
+    const { max_output_tokens, store, service_tier, ...common } = sent;
+    expect({ max_output_tokens, store, service_tier }).toEqual({ max_output_tokens: 1000, store: false, service_tier: "default" });
+    expect(common).toEqual(preflight);
     expect(sent.instructions).toContain("dados não confiáveis");
     expect(sent.input[0].content).toContainEqual({ type: "input_image", image_url: evidence.visuals[0].data, detail: "low" });
     expect(input).not.toMatch(/SEGREDO|privado|pessoa@example/);
+
+    tokens = 901;
+    expect(await call()).toMatchObject({ outcome: "error", code: "CONFIGURATION", countingMismatch: true });
+    tokens = 900;
 
     result = { status: "incomplete", output: [], usage };
     expect(await call()).toEqual({ outcome: "error", code: "INCOMPLETE", usage: expectedUsage });

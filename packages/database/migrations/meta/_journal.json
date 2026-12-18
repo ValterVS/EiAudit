@@ -29,6 +29,20 @@
       "when": 1797075723787,
       "tag": "0003_intelligent_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797558811423,
+      "tag": "0004_transport_and_token_counting",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797558870288,
+      "tag": "0005_commercial_credits",
+      "breakpoints": true
     }
   ]
 }
