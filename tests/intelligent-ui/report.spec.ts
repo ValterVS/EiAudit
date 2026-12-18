@@ -40,6 +40,7 @@ test("publishes a real technical report, labeled simulated advice and private A4
         await mkdir(folder, { recursive: true });
         await page.screenshot({ path: join(folder, "conta-creditos-desktop.png"), fullPage: true });
       }
+      await page.getByRole("link", { name: "Painel", exact: true }).click();
     }
     await page.getByRole("link", { name: "Nova auditoria" }).click();
     await page.getByLabel("URL do site").fill(secure ? controlledFixtures.https_dynamic : controlledFixtures.dynamic);
